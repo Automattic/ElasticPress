@@ -74,7 +74,7 @@ class SyncManager extends SyncManagerAbstract {
 		add_filter( 'ep_post_sync_kill', [ $this, 'kill_sync_for_password_protected' ], 10, 2 );
 
 		// Delete a post from the index if a password was added
-		add_action( 'post_updated', [ $this, 'delete_password_with_new_password' ], 10, 3 );
+		add_action( 'post_updated', [ $this, 'delete_post_with_new_password' ], 10, 3 );
 
 		// VIP: VIP-specific things
 		add_action( 'wp_update_comment_count', array( $this, 'action_sync_on_update' ), 999, 3 );
@@ -720,7 +720,7 @@ class SyncManager extends SyncManagerAbstract {
 	 * @param \WP_Post $post_before The post object before the update
 	 * @return void
 	 */
-	public function delete_password_with_new_password( $post_id, $post_after, $post_before ) {
+	public function delete_post_with_new_password( $post_id, $post_after, $post_before ) {
 		if ( ! $post_before->post_password && $post_after->post_password ) {
 			Indexables::factory()->get( $this->indexable_slug )->delete( $post_id, false );
 		}

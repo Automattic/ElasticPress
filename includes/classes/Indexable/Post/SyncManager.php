@@ -73,6 +73,9 @@ class SyncManager extends SyncManagerAbstract {
 		// Prevents password protected posts from being indexed
 		add_filter( 'ep_post_sync_kill', [ $this, 'kill_sync_for_password_protected' ], 10, 2 );
 
+		// Delete a post from the index if a password was added
+		add_action( 'post_updated', [ $this, 'delete_password_with_new_password' ], 10, 3 );
+
 		// VIP: VIP-specific things
 		add_action( 'wp_update_comment_count', array( $this, 'action_sync_on_update' ), 999, 3 );
 		add_action( 'edited_term', array( $this, 'action_edited_term' ), 10, 3 );
@@ -366,6 +369,7 @@ class SyncManager extends SyncManagerAbstract {
 				 * @return {boolean} New value
 				 */
 				if ( apply_filters( 'ep_post_sync_kill', false, $post_id, $post_id ) ) {
+					$this->remove_from_queue( $post_id );
 					return;
 				}
 
@@ -705,5 +709,20 @@ class SyncManager extends SyncManagerAbstract {
 		$post = get_post( $object_id );
 
 		return ! empty( $post->post_password );
+	}
+
+	/**
+	 * If a password is added to an existent post, delete it from the index.
+	 *
+	 * @since 5.2.0
+	 * @param int      $post_id     The post ID
+	 * @param \WP_Post $post_after  The post object after the update
+	 * @param \WP_Post $post_before The post object before the update
+	 * @return void
+	 */
+	public function delete_password_with_new_password( $post_id, $post_after, $post_before ) {
+		if ( ! $post_before->post_password && $post_after->post_password ) {
+			Indexables::factory()->get( $this->indexable_slug )->delete( $post_id, false );
+		}
 	}
 }

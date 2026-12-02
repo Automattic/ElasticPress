@@ -30,6 +30,8 @@ class Block extends \ElasticPress\Feature\Facets\Block {
 	 * Hook block funcionality.
 	 */
 	public function setup() {
+		self::setup_editor_preview_detection();
+
 		add_action( 'init', [ $this, 'register_block' ] );
 		add_action( 'rest_api_init', [ $this, 'setup_endpoints' ] );
 		add_action( 'enqueue_block_editor_assets', [ $this, 'enqueue_editor_assets' ] );
@@ -150,6 +152,8 @@ class Block extends \ElasticPress\Feature\Facets\Block {
 	 */
 	public function render_block( $attributes ) {
 		global $wp_query;
+
+		$attributes['isPreview'] = $this->is_preview( $attributes );
 
 		if ( $attributes['isPreview'] ) {
 			add_filter( 'ep_is_facetable', '__return_true' );

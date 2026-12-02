@@ -73,7 +73,7 @@ class Renderer extends \ElasticPress\Feature\Facets\Renderer {
 		/**
 		 * Get all the terms so we know if we should output the widget
 		 */
-		$raw_values = $facet_type->get_meta_values( $instance['facet'] );
+		$raw_values = $facet_type->get_meta_values( $instance['facet'], ! empty( $instance['isPreview'] ) );
 
 		$values = [];
 
@@ -88,6 +88,27 @@ class Renderer extends \ElasticPress\Feature\Facets\Renderer {
 			if ( ! empty( $GLOBALS['ep_facet_aggs'][ $facet_type->get_filter_name() . $this->meta_field ][ $raw_value ] ) ) {
 				$values[ $raw_value ]['count'] = (int) $GLOBALS['ep_facet_aggs'][ $facet_type->get_filter_name() . $this->meta_field ][ $raw_value ];
 			}
+		}
+
+		/*
+		 * The list above only has values of published posts. Values of other posts the
+		 * current query returns, like private posts the user can read, are added here.
+		 */
+		// VIP: ElasticPress 4.7 keeps facet aggregations in $GLOBALS['ep_facet_aggs'] (upstream 5.x: Facets::get_facet_aggregation()).
+		$facet_aggregations = $GLOBALS['ep_facet_aggs'][ $facet_type->get_filter_name() . $this->meta_field ] ?? [];
+		$max_value_length   = $facet_type->get_meta_value_max_length( $instance['facet'] );
+		foreach ( is_array( $facet_aggregations ) ? $facet_aggregations : [] as $value => $count ) {
+			$value = (string) $value;
+			if ( empty( $count ) || isset( $values[ substr( $value, 0, $max_value_length ) ] ) ) {
+				continue;
+			}
+
+			$values[ $value ] = [
+				'value'       => $value,
+				'name'        => $value,
+				'count'       => (int) $count,
+				'is_selected' => in_array( $value, $selected_meta, true ),
+			];
 		}
 
 		/**

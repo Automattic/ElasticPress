@@ -180,19 +180,47 @@ class RelatedPosts extends Feature {
 			[
 				'methods'             => 'GET',
 				'callback'            => [ $this, 'output_endpoint' ],
-				'permission_callback' => '__return_true',
+				'permission_callback' => [ $this, 'check_permission' ],
 				'args'                => [
 					'id'     => [
 						'description' => 'Post ID.',
-						'type'        => 'numeric',
+						'type'        => 'integer',
 					],
 					'number' => [
 						'description' => 'Number of posts',
-						'type'        => 'numeric',
+						'type'        => 'integer',
 						'default'     => 5,
+						'maximum'     => 100,
+						'minimum'     => 1,
 					],
 				],
 			]
+		);
+	}
+
+	/**
+	 * Check that the post exists and the current user can see it.
+	 *
+	 * Anyone can get related posts for a publicly viewable post. Other posts (drafts,
+	 * private posts, etc.) need the `read_post` capability, which keeps the block
+	 * preview working in the editor. Posts the user cannot see get the same response
+	 * as posts that do not exist, so the endpoint does not reveal them.
+	 *
+	 * @since 5.3.7
+	 * @param \WP_REST_Request $request Full details about the request.
+	 * @return true|\WP_Error
+	 */
+	public function check_permission( \WP_REST_Request $request ) {
+		$post = get_post( (int) $request->get_param( 'id' ) );
+
+		if ( $post && ( is_post_publicly_viewable( $post ) || current_user_can( 'read_post', $post->ID ) ) ) {
+			return true;
+		}
+
+		return new \WP_Error(
+			'rest_post_invalid_id',
+			__( 'Invalid post ID.', 'elasticpress' ),
+			[ 'status' => 404 ]
 		);
 	}
 

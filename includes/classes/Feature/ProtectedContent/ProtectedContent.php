@@ -430,7 +430,7 @@ class ProtectedContent extends Feature {
 	 * @param bool      $skip     Current value of $skip
 	 * @return bool
 	 */
-	public function sync_password_protected( $new_skip, bool $skip ) : bool {
+	public function sync_password_protected( $new_skip, bool $skip ): bool {
 		return $skip;
 	}
 }

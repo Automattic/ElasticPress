@@ -52,6 +52,27 @@ function get_epio_credentials() {
 }
 
 /**
+ * Get mapped capabilities for post types
+ *
+ * @since 4.5.0
+ * @return array
+ */
+function get_post_map_capabilities(): array {
+	// VIP: upstream uses its own ElasticPress capability, which this fork doesn't have. Use the one its admin screens require.
+	$capability = 'manage_options';
+
+	return [
+		'edit_post'          => $capability,
+		'edit_posts'         => $capability,
+		'edit_others_posts'  => $capability,
+		'publish_posts'      => $capability,
+		'read_post'          => $capability,
+		'read_private_posts' => $capability,
+		'delete_post'        => $capability,
+	];
+}
+
+/**
  * Get shield credentials
  *
  * @since  3.0

@@ -297,7 +297,7 @@ class SearchOrdering extends Feature {
 			'show_in_menu'         => false, // VIP: Leave the "Custom Results" under the Search menu page.
 			'query_var'            => true,
 			'rewrite'              => array( 'slug' => 'ep-pointer' ),
-			'capability_type'      => 'post',
+			'capabilities'         => Utils\get_post_map_capabilities(),
 			'has_archive'          => false,
 			'hierarchical'         => false,
 			'menu_position'        => 100,

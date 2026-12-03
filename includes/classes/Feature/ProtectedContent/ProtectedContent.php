@@ -63,6 +63,7 @@ class ProtectedContent extends Feature {
 			add_filter( 'ep_admin_wp_query_integration', '__return_true' );
 			add_action( 'pre_get_posts', [ $this, 'integrate' ] );
 			add_filter( 'ep_post_query_db_args', [ $this, 'query_password_protected_posts' ] );
+			add_filter( 'ep_post_formatted_args', [ $this, 'filter_private_posts_for_current_user' ], 10, 2 );
 		}
 
 		if ( Features::factory()->get_registered_feature( 'comments' )->is_active() ) {
@@ -307,6 +308,108 @@ class ProtectedContent extends Feature {
 					),
 				);
 			}
+		}
+
+		return $formatted_args;
+	}
+
+	/**
+	 * Filter private posts for current user.
+	 *
+	 * Private statuses (including custom ones from `get_post_stati( [ 'private' => true ] )`)
+	 * are never added to the all-authors clause. Users without `read_private_posts` can
+	 * still match their own private posts via the author-restricted clause below. Merging
+	 * a requested private status into the all-authors list would otherwise expose other
+	 * authors' private posts.
+	 *
+	 * @param array $formatted_args Formatted Elasticsearch query
+	 * @param array $args Query variables
+	 *
+	 * @return array
+	 */
+	public function filter_private_posts_for_current_user( $formatted_args, $args ): array {
+		$post_statuses    = ! empty( $args['post_status'] ) ? $args['post_status'] : [];
+		$post_statuses    = is_string( $post_statuses ) ? explode( ',', $post_statuses ) : $post_statuses;
+		$post_types       = ! empty( $args['post_type'] ) ? (array) $args['post_type'] : [];
+		$valid_post_types = array_filter( $post_types, 'post_type_exists' );
+		$private_statuses = get_post_stati( [ 'private' => true ] );
+
+		$base_statuses = array_merge(
+			get_post_stati( [ 'public' => true ] ),
+			get_post_stati(
+				[
+					'protected'              => true,
+					'show_in_admin_all_list' => true,
+				]
+			),
+			$post_statuses
+		);
+		// Requested private statuses belong only in the capability or author clauses.
+		$base_statuses = array_unique( array_diff( $base_statuses, $private_statuses ) );
+
+		$post_types_with_capability    = [];
+		$post_types_without_capability = [];
+
+		foreach ( $valid_post_types as $post_type ) {
+			$post_type_object = get_post_type_object( $post_type );
+
+			if ( empty( $post_type_object ) || empty( $post_type_object->cap->read_private_posts ) ) {
+				continue;
+			}
+
+			$read_private_cap = $post_type_object->cap->read_private_posts;
+
+			if ( current_user_can( $read_private_cap ) ) {
+				$post_types_with_capability[] = $post_type;
+			} else {
+				$post_types_without_capability[] = $post_type;
+			}
+		}
+
+		$should_clauses = [];
+
+		if ( ! empty( $post_types_with_capability ) ) {
+			$all_statuses = array_unique( array_merge( $base_statuses, $private_statuses ) );
+
+			$should_clauses[] = [
+				'bool' => [
+					'must' => [
+						[ 'terms' => [ 'post_type.raw' => array_values( $post_types_with_capability ) ] ],
+						[ 'terms' => [ 'post_status' => array_values( $all_statuses ) ] ],
+					],
+				],
+			];
+		}
+
+		if ( ! empty( $post_types_without_capability ) ) {
+			$should_clauses[] = [
+				'bool' => [
+					'must' => [
+						[ 'terms' => [ 'post_type.raw' => array_values( $post_types_without_capability ) ] ],
+						[ 'terms' => [ 'post_status' => array_values( $base_statuses ) ] ],
+					],
+				],
+			];
+
+			if ( ! empty( $private_statuses ) ) {
+				$should_clauses[] = [
+					'bool' => [
+						'must' => [
+							[ 'terms' => [ 'post_type.raw' => array_values( $post_types_without_capability ) ] ],
+							[ 'terms' => [ 'post_status' => array_values( $private_statuses ) ] ],
+							[ 'term' => [ 'post_author.id' => get_current_user_id() ] ],
+						],
+					],
+				];
+			}
+		}
+
+		if ( ! empty( $should_clauses ) ) {
+			$formatted_args['post_filter']['bool']['should']               = array_merge(
+				$formatted_args['post_filter']['bool']['should'] ?? [],
+				$should_clauses
+			);
+			$formatted_args['post_filter']['bool']['minimum_should_match'] = 1;
 		}
 
 		return $formatted_args;

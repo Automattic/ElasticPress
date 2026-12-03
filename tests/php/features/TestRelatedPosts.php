@@ -43,6 +43,8 @@ class TestRelatedPosts extends BaseTestCase {
 	 * @since 2.1
 	 */
 	public function tear_down() {
+		$GLOBALS['wp_rest_server'] = null;
+
 		parent::tear_down();
 
 		$this->fired_actions = array();
@@ -119,6 +121,139 @@ class TestRelatedPosts extends BaseTestCase {
 		$this->assertNotEmpty( $query->posts );
 		$this->assertEquals( '1', $query->post_count );
 		$this->assertEquals( $related_post_title, $query->posts[0]->post_title );
+	}
+
+	/**
+	 * Activate the feature and start a new REST server, so the endpoint is registered.
+	 */
+	protected function setup_related_posts_endpoint() {
+		ElasticPress\Features::factory()->activate_feature( 'related_posts' );
+		ElasticPress\Features::factory()->setup_features();
+
+		$GLOBALS['wp_rest_server'] = null;
+		rest_get_server();
+	}
+
+	/**
+	 * Test that anonymous visitors get related posts for a published post.
+	 *
+	 * @group related_posts
+	 */
+	public function test_endpoint_returns_related_posts_for_published_posts() {
+		$post_id    = $this->ep_factory->post->create( [ 'post_content' => 'findme related one' ] );
+		$related_id = $this->ep_factory->post->create( [ 'post_content' => 'findme related two' ] );
+
+		ElasticPress\Elasticsearch::factory()->refresh_indices();
+		$this->setup_related_posts_endpoint();
+
+		wp_set_current_user( 0 );
+
+		$response = rest_do_request( new \WP_REST_Request( 'GET', "/wp/v2/posts/{$post_id}/related" ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( [ $related_id ], wp_list_pluck( $response->get_data(), 'id' ) );
+	}
+
+	/**
+	 * Test that posts the visitor cannot see get the same 404 as posts that do not exist.
+	 *
+	 * @group related_posts
+	 */
+	public function test_endpoint_returns_404_for_posts_the_user_cannot_see() {
+		$this->ep_factory->post->create( [ 'post_content' => 'findme related public' ] );
+
+		$non_public_ids = [
+			'draft'   => $this->ep_factory->post->create(
+				[
+					'post_content' => 'findme related draft',
+					'post_status'  => 'draft',
+				]
+			),
+			'private' => $this->ep_factory->post->create(
+				[
+					'post_content' => 'findme related private',
+					'post_status'  => 'private',
+				]
+			),
+			'missing' => PHP_INT_MAX,
+		];
+
+		ElasticPress\Elasticsearch::factory()->refresh_indices();
+		$this->setup_related_posts_endpoint();
+
+		$subscriber_id = $this->factory->user->create( [ 'role' => 'subscriber' ] );
+
+		foreach ( [ 0, $subscriber_id ] as $user_id ) {
+			wp_set_current_user( $user_id );
+
+			foreach ( $non_public_ids as $type => $post_id ) {
+				$response = rest_do_request( new \WP_REST_Request( 'GET', "/wp/v2/posts/{$post_id}/related" ) );
+
+				$this->assertSame( 404, $response->get_status(), "{$type} post, user {$user_id}" );
+				$this->assertSame( 'rest_post_invalid_id', $response->get_data()['code'], "{$type} post, user {$user_id}" );
+			}
+		}
+	}
+
+	/**
+	 * Test that users who can read a non-public post still get its related posts (block preview in the editor).
+	 *
+	 * @group related_posts
+	 */
+	public function test_endpoint_allows_users_who_can_read_the_post() {
+		$author_id = $this->factory->user->create( [ 'role' => 'author' ] );
+
+		$draft_id = $this->ep_factory->post->create(
+			[
+				'post_author'  => $author_id,
+				'post_content' => 'findme related draft',
+				'post_status'  => 'draft',
+			]
+		);
+
+		$this->setup_related_posts_endpoint();
+
+		wp_set_current_user( $author_id );
+
+		$response = rest_do_request( new \WP_REST_Request( 'GET', "/wp/v2/posts/{$draft_id}/related" ) );
+
+		$this->assertSame( 200, $response->get_status() );
+
+		$other_author_id = $this->factory->user->create( [ 'role' => 'author' ] );
+		wp_set_current_user( $other_author_id );
+
+		$response = rest_do_request( new \WP_REST_Request( 'GET', "/wp/v2/posts/{$draft_id}/related" ) );
+
+		$this->assertSame( 404, $response->get_status() );
+	}
+
+	/**
+	 * Test the limits of the `number` parameter.
+	 *
+	 * @group related_posts
+	 */
+	public function test_endpoint_limits_number() {
+		$post_id = $this->ep_factory->post->create( [ 'post_content' => 'findme related one' ] );
+
+		ElasticPress\Elasticsearch::factory()->refresh_indices();
+		$this->setup_related_posts_endpoint();
+
+		wp_set_current_user( 0 );
+
+		$expected_statuses = [
+			-1  => 400,
+			0   => 400,
+			1   => 200,
+			100 => 200,
+			101 => 400,
+		];
+
+		foreach ( $expected_statuses as $number => $status ) {
+			$request = new \WP_REST_Request( 'GET', "/wp/v2/posts/{$post_id}/related" );
+			$request->set_param( 'number', $number );
+
+			$this->assertSame( $status, rest_do_request( $request )->get_status(), "number={$number}" );
+		}
 	}
 
 	/**

@@ -24,7 +24,7 @@ class Block extends \ElasticPress\Feature\Facets\Block {
 	 *
 	 * @var Renderer
 	 */
-	public $renderer;
+	public $renderer; // VIP: Declared for PHP 8.2 (#203)
 
 	/**
 	 * Hook block funcionality.

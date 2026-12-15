@@ -62,6 +62,7 @@ return array(
 		'index.mapping.ignore_malformed'   => apply_filters( 'ep_ignore_malformed', true ),
 		'analysis'                         => array(
 			'analyzer'   => array(
+				// VIP: No ep_stop filter (added upstream in 4.3.0), so the mapping stays as it was
 				'default'          => array(
 					'tokenizer' => 'standard',
 					'filter'    => array( 'ewp_word_delimiter', 'lowercase', 'stop', 'ewp_snowball' ),

@@ -46,6 +46,7 @@ return [
 		'index.max_result_window'          => apply_filters( 'ep_comment_max_result_window', 1000000 ),
 		'analysis'                         => [
 			'analyzer'   => [
+				// VIP: No ep_stop filter (added upstream in 4.3.0), so the mapping stays as it was
 				'default'          => [
 					'tokenizer' => 'standard',
 					'filter'    => [ 'standard', 'ewp_word_delimiter', 'lowercase', 'stop', 'ewp_snowball' ],

@@ -52,11 +52,11 @@ export default ({ isCli, isComplete, isDeleting, isEpio, isFailed, isSyncing, lo
 								isEpio
 									? __('on ElasticPress.io', 'elasticpress')
 									: __('in Elasticsearch', 'elasticpress'),
-						  )
+							)
 						: __(
 								'If you are missing data in your search results or have recently added custom content types to your site, you should run a sync to reflect these changes.',
 								'elasticpress',
-						  )
+							)
 				}
 				isComplete={isComplete}
 				isDisabled={(isSyncing && isDeleting) || (isSyncing && isCli)}

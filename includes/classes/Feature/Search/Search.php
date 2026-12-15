@@ -107,7 +107,6 @@ class Search extends Feature {
 		add_action( 'ep_highlighting_pre_add_highlight', [ $this, 'allow_excerpt_html' ] );
 		add_filter( 'ep_skip_query_integration', [ $this, 'skip_query_integration' ], 10, 2 );
 
-
 		// VIP: "Exclude from search" (upstream 4.4.0) is not hooked on VIP yet: no post meta in REST,
 		// no editor checkbox, no extra meta query on searches. The methods stay for code that calls them.
 	}

@@ -6,7 +6,7 @@
  * @package elasticpress
  */
 
-namespace ElasticPress\Feature\Facets;
+namespace ElasticPress\Feature\Facets\Types\Taxonomy;
 
 use ElasticPress\Features as Features;
 use ElasticPress\Utils as Utils;
@@ -22,18 +22,32 @@ class Renderer {
 	/**
 	 * Output the widget or block HTML.
 	 *
-	 * @param array $args Widget args
+	 * @param array $args     Widget args
 	 * @param array $instance Instance settings
 	 */
 	public function render( $args, $instance ) {
 		global $wp_query;
 
+		$args     = wp_parse_args(
+			$args,
+			[
+				'before_widget' => '',
+				'before_title'  => '',
+				'after_title'   => '',
+				'after_widget'  => '',
+			]
+		);
+		$instance = wp_parse_args(
+			$instance,
+			[
+				'title' => '',
+			]
+		);
+
 		$feature = Features::factory()->get_registered_feature( 'facets' );
 
-		if ( $wp_query->get( 'ep_facet', false ) ) {
-			if ( ! $feature->is_facetable( $wp_query ) ) {
-				return false;
-			}
+		if ( $wp_query->get( 'ep_facet', false ) && ! $feature->is_facetable( $wp_query ) ) {
+			return false;
 		}
 
 		$es_success = ( ! empty( $wp_query->elasticsearch_success ) ) ? true : false;
@@ -49,10 +63,11 @@ class Renderer {
 		$taxonomy = $instance['facet'];
 
 		if ( ! is_search() ) {
-			$post_type = $wp_query->get( 'post_type' );
 
-			if ( empty( $post_type ) ) {
-				$post_type = 'post';
+			if ( is_tax() ) {
+				$post_type = get_taxonomy( get_queried_object()->taxonomy )->object_type;
+			} else {
+				$post_type = $wp_query->get( 'post_type' ) ? $wp_query->get( 'post_type' ) : 'post';
 			}
 
 			if ( ! is_object_in_taxonomy( $post_type, $taxonomy ) ) {
@@ -61,8 +76,6 @@ class Renderer {
 		}
 
 		$selected_filters = $feature->get_selected();
-
-		$match_type = ( ! empty( $instance['match_type'] ) ) ? $instance['match_type'] : 'all';
 
 		/**
 		 * Get all the terms so we know if we should output the widget
@@ -143,9 +156,10 @@ class Renderer {
 		 * @hook ep_facet_search_threshold
 		 * @param  {int} $search_threshold Search threshold
 		 * @param  {string} $taxonomy Current taxonomy
+		 * @param  {string} $context Hint about where the value will be used
 		 * @return  {int} New threshold
 		 */
-		$search_threshold = apply_filters( 'ep_facet_search_threshold', 15, $taxonomy );
+		$search_threshold = apply_filters( 'ep_facet_search_threshold', 15, $taxonomy, 'taxonomy' );
 		?>
 
 		<div class="terms <?php if ( count( $terms_by_slug ) > $search_threshold ) : ?>searchable<?php endif; ?>">
@@ -194,8 +208,8 @@ class Renderer {
 							 * Get top of tree
 							 */
 							while ( true && $i < 10 ) {
-								if ( ! empty( $term->parent_term->slug ) ) {
-									$top_of_tree = $terms_by_slug[ $term->parent_term->slug ];
+								if ( ! empty( $term->parent_slug ) ) {
+									$top_of_tree = $terms_by_slug[ $term->parent_slug ];
 								} else {
 									break;
 								}

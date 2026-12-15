@@ -586,23 +586,22 @@ function action_admin_enqueue_dashboard_scripts() {
  * @return void
  */
 function action_admin_init() {
+	$post = wp_unslash( $_POST );
 
 	// Save options for multisite.
-	if ( defined( 'EP_IS_NETWORK' ) && EP_IS_NETWORK && isset( $_POST['ep_language'] ) ) {
+	if ( defined( 'EP_IS_NETWORK' ) && EP_IS_NETWORK && isset( $post['ep_language'] ) ) {
 		check_admin_referer( 'elasticpress-options' );
 
-		// phpcs:disable WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$language = sanitize_text_field( $_POST['ep_language'] );
+		$language = sanitize_text_field( $post['ep_language'] );
 		Utils\update_option( 'ep_language', $language );
 
-		if ( isset( $_POST['ep_host'] ) ) {
-			$host = esc_url_raw( trim( $_POST['ep_host'] ) );
+		if ( isset( $post['ep_host'] ) ) {
+			$host = esc_url_raw( trim( $post['ep_host'] ) );
 			Utils\update_option( 'ep_host', $host );
 		}
 
-		if ( isset( $_POST['ep_credentials'] ) ) {
-			// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-			$credentials = ( isset( $_POST['ep_credentials'] ) ) ? Utils\sanitize_credentials( $_POST['ep_credentials'] ) : [
+		if ( isset( $post['ep_credentials'] ) ) {
+			$credentials = ( isset( $post['ep_credentials'] ) ) ? Utils\sanitize_credentials( $post['ep_credentials'] ) : [
 				'username' => '',
 				'token'    => '',
 			];
@@ -610,8 +609,8 @@ function action_admin_init() {
 			Utils\update_option( 'ep_credentials', $credentials );
 		}
 
-		if ( isset( $_POST['ep_bulk_setting'] ) ) {
-			Utils\update_option( 'ep_bulk_setting', intval( $_POST['ep_bulk_setting'] ) );
+		if ( isset( $post['ep_bulk_setting'] ) ) {
+			Utils\update_option( 'ep_bulk_setting', intval( $post['ep_bulk_setting'] ) );
 		}
 	} else {
 		register_setting( 'elasticpress', 'ep_host', 'esc_url_raw' );

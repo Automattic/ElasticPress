@@ -192,4 +192,61 @@ class TestElasticsearch extends BaseTestCase {
 		$elasticsearch->remote_request( '', [], [], 'example_type' );
 		$this->assertSame( $initial_count + 1, did_action( 'ep_remote_request' ) );
 	}
+
+	/**
+	 * Test the get_indices_comparison method
+	 *
+	 * @since 4.6.0
+	 */
+	public function testGetIndicesComparison() {
+		ElasticPress\Features::factory()->activate_feature( 'terms' );
+		ElasticPress\Features::factory()->setup_features();
+
+		$post_indexable = ElasticPress\Indexables::factory()->get( 'post' );
+		$term_indexable = ElasticPress\Indexables::factory()->get( 'term' );
+
+		$post_indexable->put_mapping();
+		$term_indexable->put_mapping();
+
+		/**
+		 * All indices are present
+		 */
+		$expected = [
+			'missing_indices' => [],
+			'present_indices' => [
+				$post_indexable->get_index_name(),
+				$term_indexable->get_index_name(),
+			],
+		];
+		$this->assertEqualsCanonicalizing( $expected, \ElasticPress\Elasticsearch::factory()->get_indices_comparison() );
+
+		/**
+		 * One missing index
+		 */
+		$term_indexable->delete_index();
+
+		$expected = [
+			'missing_indices' => [
+				$term_indexable->get_index_name(),
+			],
+			'present_indices' => [
+				$post_indexable->get_index_name(),
+			],
+		];
+		$this->assertEqualsCanonicalizing( $expected, \ElasticPress\Elasticsearch::factory()->get_indices_comparison() );
+
+		/**
+		 * All indices are missing
+		 */
+		ElasticPress\Elasticsearch::factory()->delete_all_indices();
+
+		$expected = [
+			'missing_indices' => [
+				$post_indexable->get_index_name(),
+				$term_indexable->get_index_name(),
+			],
+			'present_indices' => [],
+		];
+		$this->assertEqualsCanonicalizing( $expected, \ElasticPress\Elasticsearch::factory()->get_indices_comparison() );
+	}
 }

@@ -7220,7 +7220,15 @@ class TestPost extends BaseTestCase {
 
 		ElasticPress\Indexables::factory()->get( 'post' )->sync_manager->reset_sync_queue();
 
+		// VIP: Delete the tag on its own. Tags have no default term, so only deleted_term_relationships resyncs the post.
 		wp_delete_term( $tag, 'post_tag' );
+
+		ElasticPress\Indexables::factory()->get( 'post' )->sync_manager->index_sync_queue();
+		ElasticPress\Elasticsearch::factory()->refresh_indices();
+
+		$document = ElasticPress\Indexables::factory()->get( 'post' )->get( $post_id );
+		$this->assertArrayNotHasKey( 'post_tag', $document['terms'] );
+
 		wp_delete_term( $cat, 'category' );
 
 		ElasticPress\Indexables::factory()->get( 'post' )->sync_manager->index_sync_queue();
@@ -7229,7 +7237,6 @@ class TestPost extends BaseTestCase {
 		$document = ElasticPress\Indexables::factory()->get( 'post' )->get( $post_id );
 		// Category will fallback to Uncategorized.
 		$this->assertNotContains( $cat, wp_list_pluck( $document['terms']['category'], 'term_id' ) );
-		$this->assertArrayNotHasKey( 'post_tag', $document['terms'] );
 	}
 
 	/**

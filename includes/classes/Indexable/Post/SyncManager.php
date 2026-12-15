@@ -78,10 +78,13 @@ class SyncManager extends \ElasticPress\SyncManager {
 		add_action( 'wp_update_comment_count', array( $this, 'action_sync_on_update' ), 999, 3 );
 		add_action( 'edited_term', array( $this, 'action_edited_term' ), 10, 3 );
 		add_action( 'set_object_terms', array( $this, 'action_set_object_terms' ), 10, 6 );
+		// VIP: Term deletions in taxonomies without a default term (post_tag, custom taxonomies) and
+		// wp_remove_object_terms() only fire deleted_term_relationships.
+		add_action( 'deleted_term_relationships', array( $this, 'action_deleted_term_relationships' ), 10, 3 );
 		// End VIP
 
-		// VIP: Upstream 4.4.0 also hooks ep_admin_notices (resync notices for terms with many posts) and
-		// deleted_term_relationships. Not hooked on VIP: mu-plugins sends big term edits to its own queue.
+		// VIP: Upstream 4.4.0 also hooks ep_admin_notices (resync notices for terms with many posts). Not hooked
+		// on VIP: mu-plugins sends big term edits to its own queue.
 
 		// Clear index settings cache
 		add_action( 'ep_update_index_settings', [ $this, 'clear_index_settings_cache' ] );
@@ -121,6 +124,7 @@ class SyncManager extends \ElasticPress\SyncManager {
 		remove_action( 'wp_update_comment_count', array( $this, 'action_sync_on_update' ), 999, 3 );
 		remove_action( 'edited_term', array( $this, 'action_edited_term' ), 10, 3 );
 		remove_action( 'set_object_terms', array( $this, 'action_set_object_terms' ), 10, 6 );
+		remove_action( 'deleted_term_relationships', array( $this, 'action_deleted_term_relationships' ), 10, 3 );
 		// End VIP
 
 		// Clear index settings cache

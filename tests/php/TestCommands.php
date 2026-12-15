@@ -469,14 +469,17 @@ class TestCommands extends BaseTestCase {
 	}
 
 	/**
-	 * Test the sync command with the setup flag. It should delete unused indices.
+	 * Test the sync command with the setup flag. It should keep the indices of inactive indexables.
+	 *
+	 * VIP: Upstream deletes them.
 	 *
 	 * @since 4.5.0
 	 */
-	public function testSyncWithSetupFlagDeleteUnusedIndices() {
-		// activate comments and users features
-		ElasticPress\Indexables::factory()->get( 'comment' )->put_mapping();
-		ElasticPress\Indexables::factory()->get( 'user' )->put_mapping();
+	public function testSyncWithSetupFlagKeepsUnusedIndices() {
+		$comment = ElasticPress\Indexables::factory()->get( 'comment' );
+		$user    = ElasticPress\Indexables::factory()->get( 'user' );
+		$comment->put_mapping();
+		$user->put_mapping();
 
 		$this->command->sync(
 			[],
@@ -487,8 +490,9 @@ class TestCommands extends BaseTestCase {
 		);
 
 		$output = $this->getActualOutputForAssertion();
-		$this->assertStringContainsString( 'Index exampleorg-comment-1 deleted', $output );
-		$this->assertStringContainsString( 'Index exampleorg-user deleted', $output );
+		$this->assertStringNotContainsString( 'deleted', $output );
+		$this->assertTrue( ElasticPress\Elasticsearch::factory()->index_exists( $comment->get_index_name() ) );
+		$this->assertTrue( ElasticPress\Elasticsearch::factory()->index_exists( $user->get_index_name() ) );
 	}
 
 	/**

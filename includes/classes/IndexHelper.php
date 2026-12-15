@@ -1184,34 +1184,13 @@ class IndexHelper {
 	/**
 	 * Processes an indexable that is not active.
 	 *
-	 * If running a full sync, delete the index of an unused indexable.
+	 * VIP: Skip it and keep its index, like ElasticPress 4.2.2. Upstream deletes the index on a full sync, but the users
+	 * index is network-wide: a full sync on a site without the Users feature would delete the index other sites use.
 	 *
 	 * @since 4.5.0
 	 */
 	protected function process_not_active_indexable_sync_item() {
-		$current_sync_item = $this->index_meta['current_sync_item'];
-
 		$this->index_meta['current_sync_item'] = null;
-
-		if ( empty( $current_sync_item['put_mapping'] ) ) {
-			return;
-		}
-
-		$indexable = Indexables::factory()->get( $current_sync_item['indexable'] );
-
-		if ( ! in_array( $indexable->get_index_name(), $this->index_meta['starting_indices'], true ) ) {
-			return;
-		}
-
-		$indexable->delete_index();
-
-		$this->output_success(
-			sprintf(
-				/* translators: Index name */
-				esc_html__( 'Index %s deleted', 'elasticpress' ),
-				$indexable->get_index_name()
-			)
-		);
 	}
 
 	/**

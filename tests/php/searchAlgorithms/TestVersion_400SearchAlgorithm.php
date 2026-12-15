@@ -159,7 +159,6 @@ class TestVersion_400SearchAlgorithm extends \ElasticPressTest\BaseTestCase {
 	 *
 	 * @expectedDeprecated ep_match_phrase_boost
 	 * @expectedDeprecated ep_match_boost
-	 * @expectedDeprecated ep_match_fuzziness
 	 * @expectedDeprecated ep_match_cross_fields_boost
 	 * @group searchAlgorithms
 	 */
@@ -194,14 +193,15 @@ class TestVersion_400SearchAlgorithm extends \ElasticPressTest\BaseTestCase {
 		remove_filter( 'ep_match_boost', $test_filter );
 
 		/**
-		 * Test the `ep_match_fuzziness` filter.
+		 * Test the `ep_fuzziness_arg` filter.
 		 */
-		add_filter( 'ep_match_fuzziness', $test_filter );
+		// VIP: `ep_fuzziness_arg` instead of `ep_match_fuzziness`
+		add_filter( 'ep_fuzziness_arg', $test_filter );
 
 		$query = $basic->get_query( 'post', $search_term, $search_fields, [] );
 		$this->assertEquals( 1234, $query['bool']['should'][1]['multi_match']['fuzziness'] );
 
-		remove_filter( 'ep_match_fuzziness', $test_filter );
+		remove_filter( 'ep_fuzziness_arg', $test_filter );
 
 		/**
 		 * Test the `ep_match_cross_fields_boost` filter.

@@ -31,8 +31,7 @@ class TestHealthCheckElasticsearch extends WP_Ajax_UnitTestCase {
 	 * Test ajax output.
 	 */
 	public function testAjaxOutput() {
-		$admin_id = $this->factory->user->create( array( 'role' => 'administrator' ) );
-		wp_set_current_user( $admin_id );
+		$this->prepare_site_health_request(); // VIP: Site Health nonce (#289)
 
 		// Make the request.
 		try {
@@ -54,8 +53,7 @@ class TestHealthCheckElasticsearch extends WP_Ajax_UnitTestCase {
 	 * Test ajax output when host is not set.
 	 */
 	public function testAjaxOutPutWhenHostIsNotSet() {
-		$admin_id = $this->factory->user->create( array( 'role' => 'administrator' ) );
-		wp_set_current_user( $admin_id );
+		$this->prepare_site_health_request(); // VIP: Site Health nonce (#289)
 
 		add_filter( 'ep_host', '__return_empty_string' );
 
@@ -80,8 +78,7 @@ class TestHealthCheckElasticsearch extends WP_Ajax_UnitTestCase {
 	 * Test ajax output when host is not valid.
 	 */
 	public function testAjaxOutPutWhenHostIsNotValid() {
-		$admin_id = $this->factory->user->create( array( 'role' => 'administrator' ) );
-		wp_set_current_user( $admin_id );
+		$this->prepare_site_health_request(); // VIP: Site Health nonce (#289)
 
 		add_filter( 'ep_elasticsearch_version', '__return_false' );
 
@@ -106,8 +103,7 @@ class TestHealthCheckElasticsearch extends WP_Ajax_UnitTestCase {
 	 * Test ajax output when elasticpress.io host is not valid.
 	 */
 	public function testAjaxOutPutWhenEpioHostIsNotValid() {
-		$admin_id = $this->factory->user->create( array( 'role' => 'administrator' ) );
-		wp_set_current_user( $admin_id );
+		$this->prepare_site_health_request(); // VIP: Site Health nonce (#289)
 
 		$ep_host = function () {
 			return 'elasticpress.io/random-string';
@@ -138,4 +134,19 @@ class TestHealthCheckElasticsearch extends WP_Ajax_UnitTestCase {
 		Elasticsearch::factory()->get_elasticsearch_version( true );
 	}
 
+	/**
+	 * Log in as a user who can see Site Health (a super admin on multisite) and set the nonce sent by the Site Health screen.
+	 */
+	protected function prepare_site_health_request() {
+		// VIP: Needed by the health check backport (#289) of upstream 5.3.7
+		$admin_id = $this->factory->user->create( array( 'role' => 'administrator' ) );
+
+		if ( is_multisite() ) {
+			grant_super_admin( $admin_id );
+		}
+
+		wp_set_current_user( $admin_id );
+
+		$_POST['_wpnonce'] = wp_create_nonce( 'health-check-site-status' );
+	}
 }

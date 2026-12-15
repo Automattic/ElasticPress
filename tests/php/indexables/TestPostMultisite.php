@@ -149,7 +149,7 @@ class TestPostMultisite extends BaseTestCase {
 					[
 						'ep_integrate'  => true,
 						'cache_results' => true,
-						'sites'         => $scope,
+						'site__in'      => $scope,
 					]
 				);
 
@@ -180,7 +180,7 @@ class TestPostMultisite extends BaseTestCase {
 					[
 						'ep_integrate'  => true,
 						'cache_results' => true,
-						'sites'         => $scope,
+						'site__in'      => $scope,
 					]
 				);
 
@@ -306,8 +306,8 @@ class TestPostMultisite extends BaseTestCase {
 		}
 
 		$args = array(
-			's'     => 'findme',
-			'sites' => array( $sites[1]['blog_id'], $sites[2]['blog_id'] ),
+			's'        => 'findme',
+			'site__in' => array( $sites[1]['blog_id'], $sites[2]['blog_id'] ),
 		);
 
 		$query = new \WP_Query( $args );
@@ -377,8 +377,8 @@ class TestPostMultisite extends BaseTestCase {
 		}
 
 		$args = array(
-			's'     => 'findme',
-			'sites' => array( $sites[1]['blog_id'], $sites[2]['blog_id'] ),
+			's'        => 'findme',
+			'site__in' => array( $sites[1]['blog_id'], $sites[2]['blog_id'] ),
 		);
 
 		$query = new \WP_Query( $args );
@@ -418,8 +418,8 @@ class TestPostMultisite extends BaseTestCase {
 
 		// 200 is an invalid blog_id which we're going to pass to test
 		$args = array(
-			's'     => 'findme',
-			'sites' => array( $sites[1]['blog_id'], $sites[2]['blog_id'], 200 ),
+			's'        => 'findme',
+			'site__in' => array( $sites[1]['blog_id'], $sites[2]['blog_id'], 200 ),
 		);
 
 		$query = new \WP_Query( $args );
@@ -458,8 +458,8 @@ class TestPostMultisite extends BaseTestCase {
 		}
 
 		$args = array(
-			's'     => 'findme',
-			'sites' => $sites[1]['blog_id'],
+			's'        => 'findme',
+			'site__in' => $sites[1]['blog_id'],
 		);
 
 		$query = new \WP_Query( $args );
@@ -500,8 +500,8 @@ class TestPostMultisite extends BaseTestCase {
 		}
 
 		$args = array(
-			's'     => 'findme',
-			'sites' => 'all',
+			's'        => 'findme',
+			'site__in' => 'all',
 		);
 
 		$query = new \WP_Query( $args );
@@ -556,8 +556,8 @@ class TestPostMultisite extends BaseTestCase {
 		}
 
 		$args = array(
-			's'     => 'findme',
-			'sites' => 'all',
+			's'        => 'findme',
+			'site__in' => 'all',
 		);
 
 		$query = new \WP_Query( $args );
@@ -603,8 +603,8 @@ class TestPostMultisite extends BaseTestCase {
 		}
 
 		$args = array(
-			's'     => 'findme',
-			'sites' => 'all',
+			's'        => 'findme',
+			'site__in' => 'all',
 		);
 
 		$query = new \WP_Query( $args );
@@ -666,7 +666,7 @@ class TestPostMultisite extends BaseTestCase {
 
 		$args = array(
 			's'         => 'findme',
-			'sites'     => 'all',
+			'site__in'  => 'all',
 			'tax_query' => array(
 				array(
 					'taxonomy' => 'post_tag',
@@ -724,7 +724,7 @@ class TestPostMultisite extends BaseTestCase {
 
 		$args = array(
 			's'         => 'findme',
-			'sites'     => 'all',
+			'site__in'  => 'all',
 			'post_type' => 'page',
 		);
 
@@ -776,7 +776,7 @@ class TestPostMultisite extends BaseTestCase {
 
 		$args = array(
 			's'         => 'findme',
-			'sites'     => 'all',
+			'site__in'  => 'all',
 			'post_type' => 'post',
 		);
 
@@ -827,8 +827,8 @@ class TestPostMultisite extends BaseTestCase {
 		}
 
 		$args = array(
-			's'     => 'findme',
-			'sites' => 'all',
+			's'        => 'findme',
+			'site__in' => 'all',
 		);
 
 		$query = new \WP_Query( $args );
@@ -879,7 +879,7 @@ class TestPostMultisite extends BaseTestCase {
 
 		$args = array(
 			'ep_integrate' => true,
-			'sites'        => 'all',
+			'site__in'     => 'all',
 		);
 
 		$query = new \WP_Query( $args );
@@ -936,9 +936,9 @@ class TestPostMultisite extends BaseTestCase {
 		}
 
 		$args = array(
-			's'      => 'findme',
-			'sites'  => 'all',
-			'author' => $user_id,
+			's'        => 'findme',
+			'site__in' => 'all',
+			'author'   => $user_id,
 		);
 
 		$query = new \WP_Query( $args );
@@ -1000,7 +1000,7 @@ class TestPostMultisite extends BaseTestCase {
 
 		$args = array(
 			's'           => 'findme',
-			'sites'       => 'all',
+			'site__in'    => 'all',
 			'author_name' => 'john',
 		);
 
@@ -1054,7 +1054,7 @@ class TestPostMultisite extends BaseTestCase {
 
 		$args = array(
 			's'             => 'findme',
-			'sites'         => 'all',
+			'site__in'      => 'all',
 			'search_fields' => array(
 				'post_title',
 				'post_excerpt',
@@ -1138,7 +1138,7 @@ class TestPostMultisite extends BaseTestCase {
 
 		$args = array(
 			's'          => 'findme',
-			'sites'      => 'all',
+			'site__in'   => 'all',
 			'meta_query' => array(
 				array(
 					'key'   => 'test_key',
@@ -1207,7 +1207,7 @@ class TestPostMultisite extends BaseTestCase {
 
 		$args = array(
 			's'             => 'one findme two',
-			'sites'         => 'all',
+			'site__in'      => 'all',
 			'search_fields' => array(
 				'post_title',
 				'post_excerpt',
@@ -1276,7 +1276,7 @@ class TestPostMultisite extends BaseTestCase {
 
 		$args = array(
 			's'             => 'john boy',
-			'sites'         => 'all',
+			'site__in'      => 'all',
 			'search_fields' => array(
 				'post_title',
 				'post_excerpt',
@@ -1362,7 +1362,7 @@ class TestPostMultisite extends BaseTestCase {
 
 		$args = array(
 			's'             => 'findme',
-			'sites'         => 'all',
+			'site__in'      => 'all',
 			'post_type'     => 'ep_test',
 			'author'        => $user_id,
 			'search_fields' => array(
@@ -1409,7 +1409,7 @@ class TestPostMultisite extends BaseTestCase {
 
 		$args = array(
 			's'              => 'findme',
-			'sites'          => 'all',
+			'site__in'       => 'all',
 			'posts_per_page' => 2,
 		);
 
@@ -1426,7 +1426,7 @@ class TestPostMultisite extends BaseTestCase {
 
 		$args = array(
 			's'              => 'findme',
-			'sites'          => 'all',
+			'site__in'       => 'all',
 			'posts_per_page' => 2,
 			'paged'          => 2,
 		);
@@ -1483,8 +1483,8 @@ class TestPostMultisite extends BaseTestCase {
 		}
 
 		$args = array(
-			's'     => 'notfirstblog',
-			'sites' => 'all',
+			's'        => 'notfirstblog',
+			'site__in' => 'all',
 		);
 
 		$query = new \WP_Query( $args );
@@ -1548,8 +1548,8 @@ class TestPostMultisite extends BaseTestCase {
 		}
 
 		$args = array(
-			's'     => 'notfirstblog',
-			'sites' => 'all',
+			's'        => 'notfirstblog',
+			'site__in' => 'all',
 		);
 
 		$query = new \WP_Query( $args );
@@ -1615,8 +1615,8 @@ class TestPostMultisite extends BaseTestCase {
 		}
 
 		$args = array(
-			's'     => 'notfirstblog',
-			'sites' => (int) $sites[1]['blog_id'],
+			's'        => 'notfirstblog',
+			'site__in' => (int) $sites[1]['blog_id'],
 		);
 
 		$query = new \WP_Query( $args );
@@ -1696,8 +1696,8 @@ class TestPostMultisite extends BaseTestCase {
 		add_filter( 'ep_skip_query_integration', '__return_true' );
 
 		$args = array(
-			's'     => 'notfirstblog',
-			'sites' => 'all',
+			's'        => 'notfirstblog',
+			'site__in' => 'all',
 		);
 
 		$query = new \WP_Query( $args );
@@ -1756,7 +1756,7 @@ class TestPostMultisite extends BaseTestCase {
 
 		$args = array(
 			's'              => 'findme',
-			'sites'          => 'all',
+			'site__in'       => 'all',
 			'posts_per_page' => 10,
 		);
 
@@ -1913,7 +1913,7 @@ class TestPostMultisite extends BaseTestCase {
 
 		$args = array(
 			's'            => 'findme',
-			'sites'        => $sites[1]['blog_id'],
+			'site__in'     => $sites[1]['blog_id'],
 			'site__not_in' => $sites[1]['blog_id'],
 		);
 
@@ -1924,5 +1924,290 @@ class TestPostMultisite extends BaseTestCase {
 		$this->assertEquals( $query->found_posts, 2 );
 
 		$this->cleanUpSites( $sites );
+	}
+
+	/**
+	 * Test a simple post content search on a subset of network sites with deprecated `sites` parameter
+	 *
+	 * @since 4.4.0
+	 * @expectedDeprecated get_es_posts
+	 * @group testMultipleTests
+	 */
+	public function testWPQuerySearchContentSiteSubsetWithDeprecatedSitesParam() {
+
+		$sites = ElasticPress\Utils\get_sites();
+
+		if ( ! is_multisite() ) {
+			$this->assertEmpty( $sites );
+			return;
+		}
+
+		foreach ( $sites as $site ) {
+			switch_to_blog( $site['blog_id'] );
+
+			$this->ep_factory->post->create( array( 'post_content' => 'findme' ) );
+			$this->ep_factory->post->create();
+			$this->ep_factory->post->create( array( 'post_content' => 'findme' ) );
+
+			ElasticPress\Elasticsearch::factory()->refresh_indices();
+
+			restore_current_blog();
+		}
+
+		$args = array(
+			's'     => 'findme',
+			'sites' => array( $sites[1]['blog_id'], $sites[2]['blog_id'] ),
+		);
+
+		$query = new \WP_Query( $args );
+
+		$this->assertTrue( $query->elasticsearch_success );
+		$this->assertEquals( $query->post_count, 4 );
+		$this->assertEquals( $query->found_posts, 4 );
+
+		$this->cleanUpSites( $sites );
+	}
+
+	/**
+	 * Test a simple post content search with deprecated `sites` parameter
+	 *
+	 * @since 4.4.0
+	 * @expectedDeprecated get_es_posts
+	 * @group testMultipleTests
+	 */
+	public function testWPQuerySearchContentWithDeprecatedSitesParam() {
+		$sites = ElasticPress\Utils\get_sites();
+
+		if ( ! is_multisite() ) {
+			$this->assertEmpty( $sites );
+			return;
+		}
+
+		foreach ( $sites as $site ) {
+			switch_to_blog( $site['blog_id'] );
+
+			$this->ep_factory->post->create( array( 'post_content' => 'findme' ) );
+			$this->ep_factory->post->create();
+			$this->ep_factory->post->create( array( 'post_content' => 'findme' ) );
+
+			ElasticPress\Elasticsearch::factory()->refresh_indices();
+
+			restore_current_blog();
+		}
+
+		$args = array(
+			's'     => 'findme',
+			'sites' => 'all',
+		);
+
+		$query = new \WP_Query( $args );
+
+		$this->assertTrue( $query->elasticsearch_success );
+
+		$this->assertEquals( $query->post_count, 6 );
+		$this->assertEquals( $query->found_posts, 6 );
+
+		$other_site_post_count = 0;
+		$original_site_id      = get_current_blog_id();
+
+		while ( $query->have_posts() ) {
+			$query->the_post();
+
+			global $post;
+
+			$wp_post = get_post( get_the_ID() );
+
+			$this->assertEquals( $post->post_title, get_the_title() );
+			$this->assertEquals( $post->post_content, get_the_content() );
+			$this->assertEquals( $post->post_date, $wp_post->post_date );
+			$this->assertEquals( $post->post_modified, $wp_post->post_modified );
+			$this->assertEquals( $post->post_date_gmt, $wp_post->post_date_gmt );
+			$this->assertEquals( $post->post_modified_gmt, $wp_post->post_modified_gmt );
+			$this->assertEquals( $post->post_name, $wp_post->post_name );
+			$this->assertEquals( $post->post_parent, $wp_post->post_parent );
+			$this->assertEquals( $post->post_excerpt, $wp_post->post_excerpt );
+			$this->assertEquals( $post->site_id, get_current_blog_id() );
+
+			if ( get_current_blog_id() !== $original_site_id ) {
+				$other_site_post_count++;
+			}
+		}
+
+		$this->assertEquals( 4, $other_site_post_count );
+
+		wp_reset_postdata();
+
+		$this->cleanUpSites( $sites );
+	}
+
+	/**
+	 * Test a simple post content search with deprecated `sites` parameter and with value `current`
+	 *
+	 * @since 4.4.1
+	 * @expectedDeprecated get_es_posts
+	 * @group testMultipleTests
+	 */
+	public function testWPQuerySearchContentWithDeprecatedSitesParamWithValueCurrent() {
+
+		$sites = ElasticPress\Utils\get_sites();
+
+		if ( ! is_multisite() ) {
+			$this->assertEmpty( $sites );
+			return;
+		}
+
+		foreach ( $sites as $site ) {
+			switch_to_blog( $site['blog_id'] );
+
+			$this->ep_factory->post->create_many( 2, array( 'post_content' => 'findme' ) );
+			$this->ep_factory->post->create();
+
+			ElasticPress\Elasticsearch::factory()->refresh_indices();
+
+			restore_current_blog();
+		}
+
+		switch_to_blog( $sites[1]['blog_id'] );
+
+		$args = array(
+			's'     => 'findme',
+			'sites' => 'current',
+		);
+
+		$query = new \WP_Query( $args );
+		$posts = $query->posts;
+
+		$this->assertTrue( $query->elasticsearch_success );
+		$this->assertEquals( $query->post_count, 2 );
+		$this->assertEquals( $query->found_posts, 2 );
+
+		foreach ( $posts as $post ) {
+			$this->assertEquals( $post->site_id, $sites[1]['blog_id'] );
+		}
+
+		$this->cleanUpSites( $sites );
+	}
+
+	/**
+	 * Test a simple post content search with `site__in` parameter and with value `current`.
+	 *
+	 * @since 4.4.1
+	 * @group testMultipleTests
+	 */
+	public function testWPQuerySearchContentWithDeprecatedSiteInParamWithValueCurrent() {
+
+		$sites = ElasticPress\Utils\get_sites();
+
+		if ( ! is_multisite() ) {
+			$this->assertEmpty( $sites );
+			return;
+		}
+
+		foreach ( $sites as $site ) {
+			switch_to_blog( $site['blog_id'] );
+
+			$this->ep_factory->post->create_many( 2, array( 'post_content' => 'findme' ) );
+			$this->ep_factory->post->create();
+
+			ElasticPress\Elasticsearch::factory()->refresh_indices();
+
+			restore_current_blog();
+		}
+
+		switch_to_blog( $sites[1]['blog_id'] );
+
+		$args = array(
+			's'        => 'findme',
+			'site__in' => 'current',
+		);
+
+		$query = new \WP_Query( $args );
+		$posts = $query->posts;
+
+		$this->assertTrue( $query->elasticsearch_success );
+		$this->assertEquals( $query->post_count, 2 );
+		$this->assertEquals( $query->found_posts, 2 );
+
+		foreach ( $posts as $post ) {
+			$this->assertEquals( $post->site_id, $sites[1]['blog_id'] );
+		}
+
+		$this->cleanUpSites( $sites );
+	}
+
+	/**
+	 * Tests WP Query returns the data from all sites except one.
+	 *
+	 * @since 4.4.0
+	 * @group testMultipleTests
+	 */
+	public function testWPQueryForAllSiteExceptOne() {
+
+		$sites = ElasticPress\Utils\get_sites();
+
+		if ( ! is_multisite() ) {
+			$this->assertEmpty( $sites );
+			return;
+		}
+
+		foreach ( $sites as $site ) {
+			switch_to_blog( $site['blog_id'] );
+
+			$this->ep_factory->post->create_many( 3 );
+
+			ElasticPress\Elasticsearch::factory()->refresh_indices();
+
+			restore_current_blog();
+		}
+
+		$args = array(
+			'ep_integrate' => true,
+			'site__not_in' => array( $sites[1]['blog_id'] ),
+		);
+
+		$query = new \WP_Query( $args );
+
+		$this->assertTrue( $query->elasticsearch_success );
+		$this->assertEquals( 6, $query->post_count );
+		$this->assertEquals( 6, $query->found_posts );
+	}
+
+	/**
+	 * Tests a simple post content search returns data from all the sites except one.
+	 *
+	 * @since 4.4.0
+	 * group testMultipleTests
+	 */
+	public function testWPQuerySearchContentForAllSiteExceptOne() {
+
+		$sites = ElasticPress\Utils\get_sites();
+
+		if ( ! is_multisite() ) {
+			$this->assertEmpty( $sites );
+			return;
+		}
+
+		foreach ( $sites as $site ) {
+			switch_to_blog( $site['blog_id'] );
+
+			$this->ep_factory->post->create( array( 'post_content' => 'findme' ) );
+			$this->ep_factory->post->create();
+			$this->ep_factory->post->create( array( 'post_content' => 'findme' ) );
+
+			ElasticPress\Elasticsearch::factory()->refresh_indices();
+
+			restore_current_blog();
+		}
+
+		$args = array(
+			's'            => 'findme',
+			'site__not_in' => array( $sites[1]['blog_id'] ),
+		);
+
+		$query = new \WP_Query( $args );
+
+		$this->assertTrue( $query->elasticsearch_success );
+		$this->assertEquals( 4, $query->post_count );
+		$this->assertEquals( 4, $query->found_posts );
 	}
 }

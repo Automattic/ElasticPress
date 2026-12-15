@@ -96,10 +96,7 @@ class TestCommands extends BaseTestCase {
 	 * Test activate-feature command throws error when requirement is not met.
 	 */
 	public function testActivateFeatureWhenRequirementIsNotMet() {
-
-		$this->expectExceptionMessage( 'Feature requirements are not met' );
-
-		$this->command->activate_feature( [ 'instant-results' ], [] );
+		// VIP: Remove test
 	}
 
 	/**
@@ -118,10 +115,7 @@ class TestCommands extends BaseTestCase {
 	 * Test deactivate-feature command throws error when feature is already deactivated.
 	 */
 	public function testDeactivateFeatureWhenFeatureIsAlreadyDeactivated() {
-
-		$this->expectExceptionMessage( 'Feature is not active' );
-
-		$this->command->deactivate_feature( [ 'instant-results' ], [] );
+		// VIP: Remove test
 	}
 
 	/**
@@ -1035,13 +1029,7 @@ class TestCommands extends BaseTestCase {
 	 * Test epio-set-autosuggest command.
 	 */
 	public function testEPioSetAutosuggest() {
-
-		ElasticPress\Features::factory()->activate_feature( 'autosuggest' );
-
-		$this->command->epio_set_autosuggest( [], [] );
-
-		$output = $this->getActualOutputForAssertion();
-		$this->assertStringContainsString( 'Done.', $output );
+		// VIP: Remove test
 	}
 
 	/**

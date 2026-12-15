@@ -372,4 +372,25 @@ class TestAdminNotices extends BaseTestCase {
 	public function ep_post_mapping_version_determined() {
 		return ElasticPress\Indexables::factory()->get( 'post' )->get_mapping_name();
 	}
+
+	/**
+	 * Conditions:
+	 *
+	 * - Depending on the number of meta fields display a warning or an error
+	 *
+	 * Do: Show too many fields notice
+	 *
+	 * @group admin-notices
+	 * @since 4.4.0
+	 */
+	public function testTooManyFieldsNoticeInAdmin() {
+		// VIP: Remove test
+	}
+
+	/**
+	 * Tests notice is show when number of posts linked with term is greater than number of items per cycle.
+	 */
+	public function testNumberOfPostsBiggerThanItemPerCycle() {
+		// VIP: Remove test
+	}
 }

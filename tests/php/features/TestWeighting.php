@@ -8,6 +8,7 @@
 namespace ElasticPressTest;
 
 use ElasticPress;
+use \ElasticPress\Utils;
 
 /**
  * Weighting test class
@@ -420,8 +421,8 @@ class TestWeighting extends BaseTestCase {
 	public function testDoWeightingWithDefaultConfig() {
 		$new_formatted_args = $this->get_weighting_feature()->do_weighting( ... $this->getArgs() );
 
-		// We have 4 searchable post types.
-		$this->assertEquals( 4, count( $new_formatted_args['query']['function_score']['query']['bool']['should'] ) );
+		// We have 5 searchable post types.
+		$this->assertEquals( 5, count( $new_formatted_args['query']['function_score']['query']['bool']['should'] ) );
 	}
 
 	/**
@@ -516,4 +517,63 @@ class TestWeighting extends BaseTestCase {
 			],
 		],
 	];
+
+	/**
+	 * Test searchable post_types exist after configuration change
+	 */
+	public function testWeightablePostType() {
+		$search = ElasticPress\Features::factory()->get_registered_feature( 'search' );
+
+		$searchable_post_types = $search->get_searchable_post_types();
+
+		$weighting_settings = [
+			'weighting' => [
+				'post' => [
+					'post_title' => [
+						'enabled' => 'on',
+						'weight'  => 1,
+					],
+				],
+			],
+		];
+
+		$this->get_weighting_feature()->save_weighting_configuration( $weighting_settings );
+
+		$weighting_configuration = $this->get_weighting_feature()->get_weighting_configuration();
+
+		$this->assertEquals( count( $searchable_post_types ), count( array_keys( $weighting_configuration ) ) );
+
+		$this->assertNotContains( 'ep_test_not_public', array_keys( $weighting_configuration ) );
+	}
+
+	/**
+	 * Test if ep_weighting_configuration_for_search is applied even when the config was not saved yet.
+	 *
+	 * @since 4.5.0
+	 */
+	public function testApplyFilterWhenWeightingConfigWasNotSaved() {
+		delete_option( 'elasticpress_weighting' );
+
+		$add_post_content_filter = function( $weight_config ) {
+			$weight_config['new_cpt']['post_content_filtered'] = [
+				'enabled' => true,
+				'weight'  => 40,
+			];
+			return $weight_config;
+		};
+		$set_query_post_type     = function() {
+			return 'new_cpt';
+		};
+
+		add_filter( 'ep_weighting_configuration_for_search', $add_post_content_filter );
+		add_filter( 'ep_query_post_type', $set_query_post_type );
+
+		$new_formatted_args = $this->get_weighting_feature()->do_weighting( ... $this->getArgs() );
+
+		$query_multi_match = $new_formatted_args['query']['function_score']['query']
+			['bool']['should'][0]['bool']['must'][0]
+			['bool']['should'][0]['bool']['must'][0]
+			['bool']['should'][0]['multi_match'];
+		$this->assertEquals( [ 'post_content_filtered^40' ], $query_multi_match['fields'] );
+	}
 }

@@ -49,6 +49,15 @@ function load_plugin() {
 	if ( defined( 'WP_TESTS_MULTISITE' ) && '1' === WP_TESTS_MULTISITE ) {
 		define( 'EP_IS_NETWORK', true );
 		define( 'WP_NETWORK_ADMIN', true );
+
+		// VIP: Options are per site, so give the sites the tests create the host too
+		add_action(
+			'wp_initialize_site',
+			function ( $site ) use ( $host ) {
+				update_blog_option( $site->id, 'ep_host', $host );
+			},
+			11
+		);
 	}
 
 	include_once __DIR__ . '/../../vendor/woocommerce/woocommerce.php';

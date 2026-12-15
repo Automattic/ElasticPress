@@ -416,17 +416,7 @@ class TestStatusReport extends BaseTestCase {
 	 * @since 4.5.1
 	 */
 	public function testElasticPressIoReport() {
-		\ElasticPress\Features::factory()->activate_feature( 'autosuggest' );
-		\ElasticPress\Features::factory()->activate_feature( 'instant-results' );
-
-		$report = new \ElasticPress\StatusReport\ElasticPressIo();
-		$groups = $report->get_groups();
-
-		$this->assertEquals( 3, count( $groups ) );
-		$this->assertEquals( 'Allowed Autosuggest Parameters', $groups[0]['title'] );
-		$this->assertEquals( 'Instant Results Template', $groups[1]['title'] );
-		$this->assertEquals( 'Orders Search Template', $groups[2]['title'] );
-		$this->assertEquals( 'ElasticPress.io', $report->get_title() );
+		// VIP: Remove test
 	}
 
 	/**

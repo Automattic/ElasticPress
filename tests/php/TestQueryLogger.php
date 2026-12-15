@@ -20,7 +20,8 @@ class TestQueryLogger extends BaseTestCase {
 	 * Setup each test
 	 */
 	public function set_up() {
-		update_site_option( 'ep_last_sync', time() );
+		// VIP: Options are per site, also on multisite
+		\ElasticPress\Utils\update_option( 'ep_last_sync', time() );
 
 		parent::set_up();
 	}
@@ -31,7 +32,7 @@ class TestQueryLogger extends BaseTestCase {
 	public function tear_down() {
 		parent::tear_down();
 
-		delete_site_option( 'ep_last_sync' );
+		\ElasticPress\Utils\delete_option( 'ep_last_sync' ); // VIP: Options are per site
 	}
 
 	/**
@@ -49,7 +50,7 @@ class TestQueryLogger extends BaseTestCase {
 
 		$query_logger->log_query( [], '' );
 
-		delete_site_option( 'ep_last_sync', time() );
+		\ElasticPress\Utils\delete_option( 'ep_last_sync' ); // VIP: Options are per site
 		$query_logger->log_query( [], '' );
 	}
 

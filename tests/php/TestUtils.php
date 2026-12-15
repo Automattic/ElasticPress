@@ -479,11 +479,8 @@ class TestUtils extends BaseTestCase {
 		$set_lang_via_option = function() {
 			return 'custom_via_option';
 		};
-		if ( is_multisite() ) {
-			add_filter( 'pre_site_option_ep_language', $set_lang_via_option );
-		} else {
-			add_filter( 'pre_option_ep_language', $set_lang_via_option );
-		}
+		// VIP: Each site has its own option, also on multisite
+		add_filter( 'pre_option_ep_language', $set_lang_via_option );
 
 		$this->assertSame( 'custom_via_option', Utils\get_language() );
 
@@ -605,5 +602,33 @@ class TestUtils extends BaseTestCase {
 		$sites = Utils\get_sites();
 		$this->assertGreaterThanOrEqual( 1, did_filter( 'ep_indexable_sites' ) );
 		$this->assertTrue( $sites['test'] );
+	}
+
+	/**
+	 * Test the get_sync_url method
+	 *
+	 * @since 4.4.0
+	 */
+	public function testGetSyncUrl() {
+		/**
+		 * Test without the $do_sync parameter
+		 */
+		$sync_url = ElasticPress\Utils\get_sync_url();
+		$this->assertStringNotContainsString( '&do_sync', $sync_url );
+		if ( defined( 'EP_IS_NETWORK' ) && EP_IS_NETWORK ) {
+			$this->assertStringContainsString( 'wp-admin/network/admin.php?page=elasticpress-sync', $sync_url );
+		} else {
+			$this->assertStringContainsString( 'wp-admin/admin.php?page=elasticpress-sync', $sync_url );
+		}
+
+		/**
+		 * Test with the $do_sync parameter
+		 */
+		$sync_url = ElasticPress\Utils\get_sync_url( true );
+		if ( defined( 'EP_IS_NETWORK' ) && EP_IS_NETWORK ) {
+			$this->assertStringContainsString( 'wp-admin/network/admin.php?page=elasticpress-sync&do_sync', $sync_url );
+		} else {
+			$this->assertStringContainsString( 'wp-admin/admin.php?page=elasticpress-sync&do_sync', $sync_url );
+		}
 	}
 }

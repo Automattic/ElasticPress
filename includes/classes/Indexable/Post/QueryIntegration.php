@@ -327,10 +327,10 @@ class QueryIntegration {
 				// @codeCoverageIgnoreEnd
 			}
 
-			$is_cross_site_query = 'all' === $scope;
-			if ( is_numeric( $scope ) || is_array( $scope ) ) {
-				$is_cross_site_query = (bool) array_diff( array_map( 'intval', (array) $scope ), [ get_current_blog_id() ] );
-			}
+			// VIP: Cross-site when the indices queried below, from $site__in and $site__not_in, include another site's.
+			$is_cross_site_query = 'all' === $scope
+				|| ! empty( $site__not_in )
+				|| ( ! empty( $site__in ) && array_diff( array_map( 'intval', $site__in ), [ get_current_blog_id() ] ) );
 
 			/**
 			 * Disable the post cache when using a persistent object cache or querying

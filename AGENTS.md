@@ -90,6 +90,10 @@ merge commit's message.
 - **Recheck VIP code in files upstream restructured.** A clean merge can still break it. Example: 4.4.0 moved
   post-query site lists from `$scope` to `$site__in`/`$site__not_in`. The VIP cross-site cache guard kept reading
   `$scope` and silently stopped working.
+- **Lint like CI.** Run `vendor/bin/phpcs . --ignore='tests/*' --runtime-set testVersion 7.4-`, then
+  `vendor/bin/phpcs tests/. --runtime-set testVersion 8.2-`, then `npm run lint-js` and `npm run lint-style`. The
+  fork's tooling is newer than upstream's, so merged code can fail. Exclude a rule in `phpcs.xml` rather than
+  reformat a lot of upstream code. Whitespace fixes are fine where upstream later formats the line the same way.
 - **Audit the merge for unmarked VIP changes.** For each hunk of `git diff <tag>`, flag lines that appear in neither the
   pre-sync fork file nor the tag. Those are new; each needs a `// VIP:` comment, or is a mistake.
 

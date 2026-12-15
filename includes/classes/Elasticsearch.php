@@ -9,6 +9,7 @@
 namespace ElasticPress;
 
 use ElasticPress\Utils as Utils;
+use ElasticPress\Indexables;
 use \WP_Error as WP_Error;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -964,10 +965,20 @@ class Elasticsearch {
 			$this->close_index( $index );
 		}
 
-		$settings = trailingslashit( $index ) . '_settings';
-		$request  = $this->remote_request( $settings, $request_args, [], 'update_index_settings' );
+		$settings_url = trailingslashit( $index ) . '_settings';
+		$request      = $this->remote_request( $settings_url, $request_args, [], 'update_index_settings' );
 
 		$updated = ( ! is_wp_error( $request ) && 200 === wp_remote_retrieve_response_code( $request ) );
+
+		/**
+		 * Fires after updating an index settings
+		 *
+		 * @hook ep_update_index_settings
+		 * @since 4.4.0
+		 * @param {string} $index    Index name
+		 * @param {array}  $settings Setting update array
+		 */
+		do_action( 'ep_update_index_settings', $index, $settings );
 
 		if ( $close_first ) {
 			$opened = $this->open_index( $index );
@@ -1688,6 +1699,87 @@ class Elasticsearch {
 		 * @param {array} $query Query to log
 		 */
 		do_action( 'ep_add_query_log', $query );
+	}
+
+	/**
+	 * Get all index names.
+	 *
+	 * @since 4.4.0
+	 * @return array
+	 */
+	public function get_index_names() {
+		// VIP: List the indices of every site on multisite, network mode or not.
+		$sites = ( is_multisite() ) ? Utils\get_sites() : array( array( 'blog_id' => get_current_blog_id() ) );
+
+		$all_indexables = Indexables::factory()->get_all();
+
+		$global_indexes     = [];
+		$non_global_indexes = [];
+		foreach ( $all_indexables as $indexable ) {
+			if ( $indexable->global ) {
+				$global_indexes[] = $indexable->get_index_name();
+				continue;
+			}
+
+			foreach ( $sites as $site ) {
+				if ( ! Utils\is_site_indexable( $site['blog_id'] ) ) {
+					continue;
+				}
+				$non_global_indexes[] = $indexable->get_index_name( $site['blog_id'] );
+			}
+		}
+
+		return array_merge( $non_global_indexes, $global_indexes );
+	}
+
+	/**
+	 * Return all indices from the cluster.
+	 *
+	 * @since 4.4.0
+	 * @return array Array of indices in Elasticsearch
+	 */
+	public function get_cluster_indices() : array {
+		$path = '_cat/indices?format=json';
+
+		$response = $this->remote_request( $path );
+
+		return (array) json_decode( wp_remote_retrieve_body( $response ), true );
+	}
+
+	/**
+	 * Given an index return its total fields limit
+	 *
+	 * @since 4.4.0
+	 * @param string $index_name The index name
+	 * @return int|null
+	 */
+	public function get_index_total_fields_limit( $index_name ) {
+		$cache_key = 'ep_total_fields_limit_' . $index_name;
+
+		$is_network = defined( 'EP_IS_NETWORK' ) && EP_IS_NETWORK;
+		if ( $is_network ) {
+			$cached = get_site_transient( $cache_key );
+		} else {
+			$cached = get_transient( $cache_key );
+		}
+		if ( ! empty( $cached ) ) {
+			return $cached;
+		}
+
+		$index_settings = $this->get_index_settings( $index_name );
+		if ( is_wp_error( $index_settings ) || empty( $index_settings[ $index_name ]['settings']['index.mapping.total_fields.limit'] ) ) {
+			return null;
+		}
+
+		$es_field_limit = $index_settings[ $index_name ]['settings']['index.mapping.total_fields.limit'];
+
+		if ( $is_network ) {
+			set_site_transient( $cache_key, $es_field_limit, DAY_IN_SECONDS );
+		} else {
+			set_transient( $cache_key, $es_field_limit, DAY_IN_SECONDS );
+		}
+
+		return (int) $es_field_limit;
 	}
 
 }

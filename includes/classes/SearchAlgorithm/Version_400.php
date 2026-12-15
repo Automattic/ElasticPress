@@ -42,7 +42,7 @@ class Version_400 extends \ElasticPress\SearchAlgorithm {
 	 * @return string
 	 */
 	public function get_description() : string {
-		return esc_html__( 'Version 4.0', 'elasticpress' );
+		return esc_html__( 'Search for all search terms in one field first, then prioritize them over search terms matched in different fields.', 'elasticpress' );
 	}
 
 	/**
@@ -134,7 +134,7 @@ class Version_400 extends \ElasticPress\SearchAlgorithm {
 		/** This filter is documented in /includes/classes/SearchAlgorithm/Basic.php */
 		$query['bool']['should'][0]['multi_match']['boost'] = apply_filters_deprecated(
 			'ep_match_phrase_boost',
-			[ 3, $search_fields, $query_vars ],
+			[ $query['bool']['should'][0]['multi_match']['boost'], $search_fields, $query_vars ],
 			'4.3.0',
 			'ep_post_match_phrase_boost'
 		);
@@ -142,7 +142,7 @@ class Version_400 extends \ElasticPress\SearchAlgorithm {
 		/** This filter is documented in /includes/classes/SearchAlgorithm/Basic.php */
 		$query['bool']['should'][1]['multi_match']['boost'] = apply_filters_deprecated(
 			'ep_match_boost',
-			[ 1, $search_fields, $query_vars ],
+			[ $query['bool']['should'][1]['multi_match']['boost'], $search_fields, $query_vars ],
 			'4.3.0',
 			'ep_post_match_boost'
 		);
@@ -158,7 +158,7 @@ class Version_400 extends \ElasticPress\SearchAlgorithm {
 		 * @param {array}      $query_vars    Query variables
 		 * @return {string} New fuzziness
 		 */
-		$query['bool']['should'][1]['multi_match']['fuzziness'] = apply_filters( 'ep_fuzziness_arg', 'auto', $search_fields, $query_vars );
+		$query['bool']['should'][1]['multi_match']['fuzziness'] = apply_filters( 'ep_fuzziness_arg', $query['bool']['should'][1]['multi_match']['fuzziness'], $search_fields, $query_vars );
 
 		/**
 		 * Filter boost for post match cross_fields query
@@ -174,7 +174,7 @@ class Version_400 extends \ElasticPress\SearchAlgorithm {
 		 */
 		$query['bool']['should'][2]['multi_match']['boost'] = apply_filters_deprecated(
 			'ep_match_cross_fields_boost',
-			[ 1, $search_fields, $query_vars ],
+			[ $query['bool']['should'][2]['multi_match']['boost'], $search_fields, $query_vars ],
 			'4.3.0',
 			'ep_post_match_cross_fields_boost'
 		);

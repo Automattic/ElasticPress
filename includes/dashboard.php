@@ -456,11 +456,13 @@ function action_admin_enqueue_dashboard_scripts() {
 
 		wp_enqueue_script(
 			'ep_admin_sites_scripts',
-			EP_URL . 'dist/js/sites-admin-script.min.js',
+			EP_URL . 'dist/js/sites-admin-script.js',
 			Utils\get_asset_info( 'sites-admin-script', 'dependencies' ),
 			Utils\get_asset_info( 'sites-admin-script', 'version' ),
 			true
 		);
+
+		wp_set_script_translations( 'ep_admin_sites_scripts', 'elasticpress' );
 
 		$data = [
 			'ajax_url' => admin_url( 'admin-ajax.php' ),
@@ -470,40 +472,46 @@ function action_admin_enqueue_dashboard_scripts() {
 		wp_localize_script( 'ep_admin_sites_scripts', 'epsa', $data );
 	}
 
-	if ( in_array( Screen::factory()->get_current_screen(), [ 'dashboard', 'settings', 'install', 'health', 'weighting', 'synonyms', 'sync' ], true ) ) {
+	if ( in_array( Screen::factory()->get_current_screen(), [ 'dashboard', 'settings', 'install', 'health', 'weighting', 'synonyms', 'sync', 'status-report' ], true ) ) {
 		wp_enqueue_style(
 			'ep_admin_styles',
-			EP_URL . 'dist/css/dashboard-styles.min.css',
+			EP_URL . 'dist/css/dashboard-styles.css',
 			Utils\get_asset_info( 'dashboard-styles', 'dependencies' ),
 			Utils\get_asset_info( 'dashboard-styles', 'version' )
 		);
 		wp_enqueue_script(
 			'ep_admin_script',
-			EP_URL . 'dist/js/admin-script.min.js',
+			EP_URL . 'dist/js/admin-script.js',
 			Utils\get_asset_info( 'admin-script', 'dependencies' ),
 			Utils\get_asset_info( 'admin-script', 'version' ),
 			true
 		);
+
+		wp_set_script_translations( 'ep_admin_script', 'elasticpress' );
 	}
 
 	if ( in_array( Screen::factory()->get_current_screen(), [ 'weighting', 'install' ], true ) ) {
 		wp_enqueue_script(
 			'ep_weighting_script',
-			EP_URL . 'dist/js/weighting-script.min.js',
+			EP_URL . 'dist/js/weighting-script.js',
 			Utils\get_asset_info( 'weighting-script', 'dependencies' ),
 			Utils\get_asset_info( 'weighting-script', 'version' ),
 			true
 		);
+
+		wp_set_script_translations( 'ep_weighting_script', 'elasticpress' );
 	}
 
 	if ( in_array( Screen::factory()->get_current_screen(), [ 'dashboard', 'install' ], true ) ) {
 		wp_enqueue_script(
 			'ep_dashboard_scripts',
-			EP_URL . 'dist/js/dashboard-script.min.js',
+			EP_URL . 'dist/js/dashboard-script.js',
 			Utils\get_asset_info( 'dashboard-script', 'dependencies' ),
 			Utils\get_asset_info( 'dashboard-script', 'version' ),
 			true
 		);
+
+		wp_set_script_translations( 'ep_dashboard_scripts', 'elasticpress' );
 
 		$sync_url = ( defined( 'EP_IS_NETWORK' ) && EP_IS_NETWORK ) ?
 				network_admin_url( 'admin.php?page=elasticpress-sync&do_sync' ) :
@@ -531,11 +539,13 @@ function action_admin_enqueue_dashboard_scripts() {
 	if ( in_array( Screen::factory()->get_current_screen(), [ 'settings' ], true ) ) {
 		wp_enqueue_script(
 			'ep_settings_scripts',
-			EP_URL . 'dist/js/settings-script.min.js',
+			EP_URL . 'dist/js/settings-script.js',
 			Utils\get_asset_info( 'settings-script', 'dependencies' ),
 			Utils\get_asset_info( 'settings-script', 'version' ),
 			true
 		);
+
+		wp_set_script_translations( 'ep_settings_scripts', 'elasticpress' );
 	}
 
 	if ( in_array( Screen::factory()->get_current_screen(), [ 'health' ], true ) && ! empty( Utils\get_host() ) ) {
@@ -545,22 +555,26 @@ function action_admin_enqueue_dashboard_scripts() {
 
 		wp_enqueue_script(
 			'ep_stats',
-			EP_URL . 'dist/js/stats-script.min.js',
+			EP_URL . 'dist/js/stats-script.js',
 			Utils\get_asset_info( 'stats-script', 'dependencies' ),
 			Utils\get_asset_info( 'stats-script', 'version' ),
 			true
 		);
+
+		wp_set_script_translations( 'ep_stats', 'elasticpress' );
 
 		wp_localize_script( 'ep_stats', 'epChartData', $data );
 	}
 
 	wp_register_script(
 		'ep_notice_script',
-		EP_URL . 'dist/js/notice-script.min.js',
+		EP_URL . 'dist/js/notice-script.js',
 		Utils\get_asset_info( 'notice-script', 'dependencies' ),
 		Utils\get_asset_info( 'notice-script', 'version' ),
 		true
 	);
+
+	wp_set_script_translations( 'ep_notice_script', 'elasticpress' );
 
 	wp_localize_script(
 		'ep_notice_script',
@@ -593,12 +607,6 @@ function action_admin_init() {
 			$host = esc_url_raw( trim( $_POST['ep_host'] ) );
 			Utils\update_option( 'ep_host', $host );
 		}
-		// phpcs:enable WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-
-		if ( isset( $_POST['ep_prefix'] ) ) {
-			$prefix = ( isset( $_POST['ep_prefix'] ) ) ? sanitize_text_field( wp_unslash( $_POST['ep_prefix'] ) ) : '';
-			Utils\update_option( 'ep_prefix', $prefix );
-		}
 
 		if ( isset( $_POST['ep_credentials'] ) ) {
 			// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
@@ -615,7 +623,6 @@ function action_admin_init() {
 		}
 	} else {
 		register_setting( 'elasticpress', 'ep_host', 'esc_url_raw' );
-		register_setting( 'elasticpress', 'ep_prefix', 'sanitize_text_field' );
 		register_setting( 'elasticpress', 'ep_credentials', 'ep_sanitize_credentials' );
 		register_setting( 'elasticpress', 'ep_language', 'sanitize_text_field' );
 		register_setting(
@@ -702,6 +709,8 @@ function action_admin_menu() {
 		'elasticpress-health',
 		__NAMESPACE__ . '\resolve_screen'
 	);
+
+	// VIP: Remove "Status Report" page from menu (upstream 4.4.0)
 }
 
 /**

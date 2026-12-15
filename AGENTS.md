@@ -24,15 +24,18 @@ with upstream releases.
 
 `git grep -n "VIP:" -- includes elasticpress.php tests` is the full list. The big ones:
 
-- **Removed features**: Autosuggest, Documents and Instant Results (plus their registrations and the `thumbnail` field).
-  Delete/modify conflicts stay deleted; new upstream files under those features get removed.
+- **Removed features**: Autosuggest, Documents and Instant Results (plus their registrations and the `thumbnail` field),
+  the Status Report screen with its `StatusReport/` classes and failed-queries log (`QueryLogger`), and the Site Health
+  info (`Screen/HealthInfo.php`, upstream 4.3.0). The PHP and tests go; the JS/CSS sources, `dist/` builds and
+  `package.json` entries stay, so upstream build changes merge cleanly. Delete/modify conflicts stay
+  deleted; new upstream files under those features get removed.
 - **Per-site options**: `Utils\get_option()`, `update_option()` and `delete_option()` use the site's option, also in
   network mode (`EP_IS_NETWORK`). Upstream uses network options there.
 - **Mappings** (`includes/mappings/`) are VIP's. For example, there is no `ep_stop` filter (added upstream in 4.3.0).
   On a conflict, keep the fork's files.
 - The **User indexable** (network-wide users index) and its hooks.
 - **Admin screens**: "Enterprise Search" naming, Sync and Status Report menu items removed, and only the `no_sync` admin
-  notice. The failed-queries logger is registered but not set up (`elasticpress.php`).
+  notice.
 - `SearchAlgorithm/Version_400.php` applies `ep_fuzziness_arg` instead of `ep_match_fuzziness`.
 - `Utils\is_epio()` returns false; `EP_ES_VERSION_MAX` is `8.99`.
 - `Elasticsearch::add_query_log()` keeps the backtrace that Search Dev Tools shows.
@@ -181,4 +184,7 @@ docker run --rm --network ep-test --add-host=host.docker.internal:host-gateway \
 ## Sync history
 
 - 2026-12: 4.2.2 → 4.7.2 (branch `sync/upstream-4.7.2`).
+  Open upstream bug found then: since 4.4.0, `site__in` / `site__not_in` / `sites` skip the non-network (`EP_IS_NETWORK`)
+  check in the Post, Comment and Term `QueryIntegration`, and `'sites' => 'all'` queries a `-all` alias that only
+  network mode creates. Fix upstream, then backport; recheck at each sync until it lands.
 - Planned next steps: 5.0.x, then 5.3.7, with the same process each time.

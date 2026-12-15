@@ -210,19 +210,8 @@ function register_indexable_posts() {
 	SearchAlgorithms::factory()->register( new SearchAlgorithm\Version_350() );
 	SearchAlgorithms::factory()->register( new SearchAlgorithm\Version_400() );
 
-	/**
-	 * Filter the query logger object
-	 *
-	 * @since 4.4.0
-	 * @hook ep_query_logger
-	 * @param {QueryLogger} $query_logger Default query logger
-	 * @return {QueryLogger} New query logger
-	 */
-	$query_logger = apply_filters( 'ep_query_logger', new \ElasticPress\QueryLogger() );
-
-	// VIP: Don't set up the failed queries log (upstream 4.4.0): no Status Report on VIP.
-	// Search Dev Tools shows the queries instead. The logger is still in the container, not set up.
-	get_container()->set( '\ElasticPress\QueryLogger', $query_logger, false );
+	// VIP: Removed the failed queries log (QueryLogger, `ep_query_logger`, upstream 4.4.0) with the Status Report.
+	// Search Dev Tools shows the queries instead.
 
 	get_container()->set( '\ElasticPress\BlockTemplateUtils', new \ElasticPress\BlockTemplateUtils(), true );
 }

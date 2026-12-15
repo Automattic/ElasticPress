@@ -8,10 +8,10 @@
 
 namespace ElasticPress\Indexable\Term;
 
-use ElasticPress\Indexable as Indexable;
-use ElasticPress\Elasticsearch as Elasticsearch;
-use \WP_Term_Query as WP_Term_Query;
-use ElasticPress\Utils as Utils;
+use \WP_Term_Query;
+use ElasticPress\Elasticsearch;
+use ElasticPress\Indexable;
+use ElasticPress\Utils;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	// @codeCoverageIgnoreStart

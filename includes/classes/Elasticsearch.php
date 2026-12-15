@@ -627,6 +627,11 @@ class Elasticsearch {
 			// phpcs:enable
 		}
 
+		$request_id = Utils\generate_request_id();
+		if ( ! empty( $request_id ) ) {
+			$headers['X-ElasticPress-Request-ID'] = $request_id;
+		}
+
 		/**
 		 * Filter Elasticsearch request headers
 		 *
@@ -1714,14 +1719,15 @@ class Elasticsearch {
 	/**
 	 * Get all index names.
 	 *
-	 * @since 4.4.0
+	 * @param string $status Whether to return active indexables or all registered.
+	 * @since 4.4.0, 4.5.0 Added $status
 	 * @return array
 	 */
-	public function get_index_names() {
+	public function get_index_names( $status = 'active' ) {
 		// VIP: List the indices of every site on multisite, network mode or not.
 		$sites = ( is_multisite() ) ? Utils\get_sites() : array( array( 'blog_id' => get_current_blog_id() ) );
 
-		$all_indexables = Indexables::factory()->get_all();
+		$all_indexables = Indexables::factory()->get_all( null, false, $status );
 
 		$global_indexes     = [];
 		$non_global_indexes = [];

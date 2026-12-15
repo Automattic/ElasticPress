@@ -172,7 +172,7 @@ class Synonyms {
 			'elasticpress',
 			esc_html__( 'Search Synonyms', 'elasticpress' ), // VIP: Rename page title.
 			esc_html__( 'Synonyms', 'elasticpress' ),
-			'manage_options',
+			Utils\get_capability(),
 			'elasticpress-synonyms',
 			[ $this, 'admin_page' ]
 		);

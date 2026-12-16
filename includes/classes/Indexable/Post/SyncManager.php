@@ -603,20 +603,23 @@ class SyncManager extends \ElasticPress\SyncManager {
 		// Find ID of all attached posts
 		$object_ids = Utils\get_term_object_ids( [ $term_id ], $taxonomy );
 
+		// VIP: Don't skip terms with more posts than one index cycle (upstream 4.4.0 does). mu-plugins
+		// skips this action itself and sends big terms to its queue.
+		$should_skip = false;
+
 		// If the current term is not attached, check if the child terms are attached to the post
 		if ( empty( $object_ids ) ) {
 			$child_terms = get_term_children( $term_id, $taxonomy );
 			if ( ! empty( $child_terms ) && ! is_wp_error( $child_terms ) ) {
 				$object_ids = Utils\get_term_object_ids( $child_terms, $taxonomy );
+
+				// VIP: mu-plugins only counts the term's own posts, so child terms' posts keep upstream's limit.
+				$should_skip = count( $object_ids ) > IndexHelper::factory()->get_index_default_per_page();
 			}
 		}
 		if ( ! count( $object_ids ) ) {
 			return;
 		}
-
-		// VIP: Don't skip terms with more posts than one index cycle (upstream 4.4.0 does). mu-plugins
-		// skips this action itself and sends big terms to its queue.
-		$should_skip = false;
 
 		/**
 		 * Filter to allow skipping this action in case of custom handling

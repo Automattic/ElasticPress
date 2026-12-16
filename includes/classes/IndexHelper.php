@@ -127,8 +127,23 @@ class IndexHelper {
 			'offset' :
 			'id_range';
 
+		/*
+		 * VIP: get_index_names() lists the indices of every site on multisite. Unless the sync covers the network,
+		 * only list the current site's, like upstream: ep_index_meta keeps the list and is saved after every batch.
+		 */
+		if ( defined( 'EP_IS_NETWORK' ) && EP_IS_NETWORK && isset( $this->args['network_wide'] ) ) {
+			$index_names = Elasticsearch::factory()->get_index_names( 'all' );
+		} else {
+			$index_names = array_map(
+				function ( $indexable ) {
+					return $indexable->get_index_name();
+				},
+				Indexables::factory()->get_all( null, false, 'all' )
+			);
+		}
+
 		$starting_indices = array_intersect(
-			Elasticsearch::factory()->get_index_names( 'all' ),
+			$index_names,
 			wp_list_pluck( Elasticsearch::factory()->get_cluster_indices(), 'index' )
 		);
 

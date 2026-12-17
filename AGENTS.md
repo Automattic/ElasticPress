@@ -80,7 +80,8 @@ merge commit's message.
   - **A VIP change in a region upstream rewrote**: re-apply the VIP change on upstream's code, with its `// VIP:`
     comment.
   - **Tooling** (`composer.*`, `package*.json`, `phpcs.xml`, `.github/`, PHPUnit config): keep the fork's, unless the
-    merged code needs upstream's.
+    merged code needs upstream's. Files upstream adds under `.github/` merge in without a conflict, so after the merges
+    restore it with `git checkout <fork base> -- .github` and remove the files the fork doesn't have.
   - **Tests**: keep the fork's file, then port the missing upstream tests (see Tests).
   - **`dist/`**: take upstream's during the merges, then rebuild once at the end.
 - Release tags sit on release commits, and those can track build output:
@@ -155,13 +156,14 @@ docker run --rm --network ep-test --add-host=host.docker.internal:host-gateway \
   `docker ps` for another `wp-test-runner` container.
 - Compare failures with the **base** worktree: some query tests fail at random on base too. Then run the remaining
   failures on the **target** worktree. A test that fails there too is an environment failure.
-- Known environment failures (WP 7.1, WooCommerce 9.6, ES 8.16):
-  - `TestHealthCheckElasticsearch::testAjax*`: WooCommerce's HPOS sync query prints a DB error on `admin_init`.
-  - `TestFacet::testGetAllowedQueryArgs`: WooCommerce 9.6 adds `product_brand`.
-  - `TestDashboard::test_use_language_in_setting_for_multisite`: needs the translations API.
+- Before opening the PR, run the whole suite without `--filter`, single-site and multisite: CI runs it that way.
+- A test that fails because of the environment (WordPress, WooCommerce or Elasticsearch versions) usually has an
+  upstream fix in a later test change: backport it with `cherry-pick -x` rather than excluding the test. Examples:
+  the `wc_orders` bootstrap filter (WooCommerce's HPOS sync query breaks on temporary tables) and `product_brand` in
+  `TestFacet::testGetAllowedQueryArgs` (WooCommerce 9.6).
 - **A failing test can poison every later test.** Some tests restore state only after their assertions (the HealthCheck
-  tests refetch the cached ES version). If one fails, the rest of the run sees a broken ES. When the environment breaks
-  such tests, exclude them, e.g. `--filter '/^(?!ElasticPressTest\\TestHealthCheckElasticsearch::testAjax)/'`.
+  tests refetch the cached ES version). If one fails, the rest of the run sees a broken ES, so fix the first failure
+  first.
 - Conventions:
   - A test of a removed feature keeps its method with the body `// VIP: Remove test`. That way a later upstream change
     to it still shows up as a conflict.

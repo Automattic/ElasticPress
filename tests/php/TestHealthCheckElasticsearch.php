@@ -8,7 +8,6 @@
 
 namespace ElasticPressTest;
 
-use ElasticPress\Elasticsearch;
 use WP_Site_Health;
 use WP_Ajax_UnitTestCase;
 use WPAjaxDieContinueException;
@@ -103,35 +102,7 @@ class TestHealthCheckElasticsearch extends WP_Ajax_UnitTestCase {
 	 * Test ajax output when elasticpress.io host is not valid.
 	 */
 	public function testAjaxOutPutWhenEpioHostIsNotValid() {
-		$this->prepare_site_health_request(); // VIP: Site Health nonce (#289)
-
-		$ep_host = function () {
-			return 'elasticpress.io/random-string';
-		};
-		add_filter( 'ep_host', $ep_host );
-		add_filter( 'ep_elasticsearch_version', '__return_false' );
-
-		// Make the request.
-		try {
-			$this->_handleAjax( 'health-check-elasticpress-health-check-elasticsearch' );
-		} catch ( WPAjaxDieContinueException $e ) {
-			unset( $e );
-		}
-
-		$response = json_decode( $this->_last_response, true );
-
-		$this->assertTrue( $response['success'] );
-		$this->assertEquals( 'Your site could not connect to Elasticsearch', $response['data']['label'] );
-		$this->assertEquals( 'critical', $response['data']['status'] );
-		$this->assertEquals( 'ElasticPress', $response['data']['badge']['label'] );
-		$this->assertEquals( 'red', $response['data']['badge']['color'] );
-		$this->assertEquals( 'Check if your credentials to ElasticPress.io host are correct.', $response['data']['description'] );
-
-		remove_filter( 'ep_host', $ep_host );
-		remove_filter( 'ep_elasticsearch_version', '__return_false' );
-
-		// refetch the elasticsearch version. This is needed because this test has changed the value.
-		Elasticsearch::factory()->get_elasticsearch_version( true );
+		// VIP: Remove test. is_epio() is always false on VIP.
 	}
 
 	/**

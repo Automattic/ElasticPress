@@ -22,10 +22,18 @@
     <exclude name="Universal.Files.SeparateFunctionsFromOO.Mixed" />
     <exclude name="Universal.UseStatements.NoLeadingBackslash.LeadingBackslashFound" />
     <exclude name="Universal.UseStatements.NoUselessAliases.Found" />
+
+    <!-- VIP: Upstream writes "function x() : type" until 5.3. Keep its code as is, so upstream merges stay clean. -->
+    <exclude name="PSR12.Functions.ReturnTypeDeclaration.SpaceBeforeColon" />
   </rule>
   <rule ref="PHPCompatibilityWP" />
 
   <rule ref="WordPress.Security.NonceVerification.Recommended">
+      <exclude-pattern>/tests/*.php</exclude-pattern>
+  </rule>
+
+  <!-- VIP: The WP-CLI mock of the upstream tests throws its messages as they are. -->
+  <rule ref="WordPress.Security.EscapeOutput.ExceptionNotEscaped">
       <exclude-pattern>/tests/*.php</exclude-pattern>
   </rule>
   <rule ref="WordPress.WP.DiscouragedFunctions.query_posts_query_posts">

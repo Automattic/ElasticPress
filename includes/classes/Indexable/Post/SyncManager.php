@@ -8,10 +8,10 @@
 
 namespace ElasticPress\Indexable\Post;
 
-use ElasticPress\Elasticsearch as Elasticsearch;
-use ElasticPress\Indexables as Indexables;
-use ElasticPress\SyncManager as SyncManagerAbstract;
-use ElasticPress\Utils as Utils;
+use ElasticPress\Elasticsearch;
+use ElasticPress\Indexables;
+use ElasticPress\IndexHelper;
+use ElasticPress\Utils;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	// @codeCoverageIgnoreStart
@@ -22,7 +22,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Sync manager class
  */
-class SyncManager extends SyncManagerAbstract {
+class SyncManager extends \ElasticPress\SyncManager {
 
 	/**
 	 * Indexable slug
@@ -53,18 +53,16 @@ class SyncManager extends SyncManagerAbstract {
 			return;
 		}
 
-		add_action( 'wp_insert_post', array( $this, 'action_sync_on_update' ), 999, 3 );
-		add_action( 'add_attachment', array( $this, 'action_sync_on_update' ), 999, 3 );
-		add_action( 'edit_attachment', array( $this, 'action_sync_on_update' ), 999, 3 );
+		add_action( 'wp_insert_post', array( $this, 'action_sync_on_update' ), 999 );
+		add_action( 'add_attachment', array( $this, 'action_sync_on_update' ), 999 );
+		add_action( 'edit_attachment', array( $this, 'action_sync_on_update' ), 999 );
+		add_action( 'wp_media_attach_action', array( $this, 'action_sync_on_media_attach' ), 999, 2 );
 		add_action( 'delete_post', array( $this, 'action_delete_post' ) );
 		add_action( 'updated_post_meta', array( $this, 'action_queue_meta_sync' ), 10, 4 );
 		add_action( 'added_post_meta', array( $this, 'action_queue_meta_sync' ), 10, 4 );
 		// Called just because we need to know somehow if $delete_all is set before action_queue_meta_sync() runs.
 		add_filter( 'delete_post_metadata', array( $this, 'maybe_delete_meta_for_all' ), 10, 5 );
 		add_action( 'deleted_post_meta', array( $this, 'action_queue_meta_sync' ), 10, 4 );
-		add_action( 'set_object_terms', array( $this, 'action_set_object_terms' ), 10, 6 );
-		add_action( 'edited_term', array( $this, 'action_edited_term' ), 10, 3 );
-		add_action( 'deleted_term_relationships', array( $this, 'action_deleted_term_relationships' ), 10, 3 );
 		add_action( 'wp_initialize_site', array( $this, 'action_create_blog_index' ) );
 
 		add_filter( 'ep_sync_insert_permissions_bypass', array( $this, 'filter_bypass_permission_checks_for_machines' ) );
@@ -80,7 +78,26 @@ class SyncManager extends SyncManagerAbstract {
 		add_action( 'wp_update_comment_count', array( $this, 'action_sync_on_update' ), 999, 3 );
 		add_action( 'edited_term', array( $this, 'action_edited_term' ), 10, 3 );
 		add_action( 'set_object_terms', array( $this, 'action_set_object_terms' ), 10, 6 );
+		// VIP: Term deletions in taxonomies without a default term (post_tag, custom taxonomies) and
+		// wp_remove_object_terms() only fire deleted_term_relationships.
+		add_action( 'deleted_term_relationships', array( $this, 'action_deleted_term_relationships' ), 10, 3 );
 		// End VIP
+
+		// VIP: Upstream 4.4.0 also hooks ep_admin_notices (resync notices for terms with many posts). Not hooked
+		// on VIP: mu-plugins sends big term edits to its own queue.
+
+		// Clear index settings cache
+		add_action( 'ep_update_index_settings', [ $this, 'clear_index_settings_cache' ] );
+		add_action( 'ep_after_put_mapping', [ $this, 'clear_index_settings_cache' ] );
+		add_action( 'ep_saved_weighting_configuration', [ $this, 'clear_index_settings_cache' ] );
+
+		// Clear distinct meta field per post type cache
+		add_action( 'wp_insert_post', [ $this, 'clear_meta_keys_db_per_post_type_cache_by_post_id' ] );
+		add_action( 'delete_post', [ $this, 'clear_meta_keys_db_per_post_type_cache_by_post_id' ] );
+		add_action( 'updated_post_meta', [ $this, 'clear_meta_keys_db_per_post_type_cache_by_meta' ], 10, 2 );
+		add_action( 'added_post_meta', [ $this, 'clear_meta_keys_db_per_post_type_cache_by_meta' ], 10, 2 );
+		add_action( 'deleted_post_meta', [ $this, 'clear_meta_keys_db_per_post_type_cache_by_meta' ], 10, 2 );
+		add_action( 'delete_post_metadata', [ $this, 'clear_meta_keys_db_per_post_type_cache_by_meta' ], 10, 2 );
 	}
 
 	/**
@@ -92,6 +109,7 @@ class SyncManager extends SyncManagerAbstract {
 		remove_action( 'wp_insert_post', array( $this, 'action_sync_on_update' ), 999 );
 		remove_action( 'add_attachment', array( $this, 'action_sync_on_update' ), 999 );
 		remove_action( 'edit_attachment', array( $this, 'action_sync_on_update' ), 999 );
+		remove_action( 'wp_media_attach_action', array( $this, 'action_sync_on_media_attach' ), 999 );
 		remove_action( 'delete_post', array( $this, 'action_delete_post' ) );
 		remove_action( 'updated_post_meta', array( $this, 'action_queue_meta_sync' ) );
 		remove_action( 'added_post_meta', array( $this, 'action_queue_meta_sync' ) );
@@ -106,7 +124,13 @@ class SyncManager extends SyncManagerAbstract {
 		remove_action( 'wp_update_comment_count', array( $this, 'action_sync_on_update' ), 999, 3 );
 		remove_action( 'edited_term', array( $this, 'action_edited_term' ), 10, 3 );
 		remove_action( 'set_object_terms', array( $this, 'action_set_object_terms' ), 10, 6 );
+		remove_action( 'deleted_term_relationships', array( $this, 'action_deleted_term_relationships' ), 10, 3 );
 		// End VIP
+
+		// Clear index settings cache
+		remove_action( 'ep_update_index_settings', [ $this, 'clear_index_settings_cache' ] );
+		remove_action( 'ep_after_put_mapping', [ $this, 'clear_index_settings_cache' ] );
+		remove_action( 'ep_saved_weighting_configuration', [ $this, 'clear_index_settings_cache' ] );
 	}
 
 	/**
@@ -206,6 +230,7 @@ class SyncManager extends SyncManagerAbstract {
 					'meta_key'     => $meta_key,
 					'meta_value'   => $meta_value,
 					'fields'       => 'ids',
+					'post_type'    => $indexable->get_indexable_post_types(),
 				]
 			);
 
@@ -379,6 +404,94 @@ class SyncManager extends SyncManagerAbstract {
 	}
 
 	/**
+	 * Depending on the number of posts associated with the term display an admin notice
+	 *
+	 * @since 4.4.0
+	 * @param array $notices Current ElasticPress admin notices
+	 * @return array
+	 */
+	public function maybe_display_notice_edit_single_term( $notices ) {
+		global $pagenow, $tag;
+
+		/**
+		 * Make sure we're on a term-related page in the admin dashboard.
+		 */
+		if ( ! is_admin() || 'term.php' !== $pagenow || ! $tag instanceof \WP_Term ) {
+			return $notices;
+		}
+
+		if ( IndexHelper::factory()->get_index_default_per_page() >= $tag->count ) {
+
+			$child_tags = get_term_children( $tag->term_id, $tag->taxonomy );
+			if ( empty( $child_tags ) ) {
+				return $notices;
+			}
+			foreach ( $child_tags as $child_tag_id ) {
+				$child_tag = get_term( $child_tag_id );
+				if ( ! is_wp_error( $child_tag ) && IndexHelper::factory()->get_index_default_per_page() < $child_tag->count && ! isset( $notices['edited_single_parent_term'] ) ) {
+					$notices['edited_single_parent_term'] = [
+						'html'    => sprintf(
+							/* translators: Sync Page URL */
+							__( 'Due to the number of posts associated with its child terms, you will need to <a href="%s">resync</a> after editing or deleting it.', 'elasticpress' ),
+							Utils\get_sync_url()
+						),
+						'type'    => 'warning',
+						'dismiss' => true,
+					];
+					break;
+				}
+			}
+
+			return $notices;
+		}
+		$notices['edited_single_term'] = [
+			'html'    => sprintf(
+				/* translators: Sync Page URL */
+				__( 'Due to the number of posts associated with this term, you will need to <a href="%s">resync</a> after editing or deleting it.', 'elasticpress' ),
+				Utils\get_sync_url()
+			),
+			'type'    => 'warning',
+			'dismiss' => true,
+		];
+
+		return $notices;
+	}
+
+	/**
+	 * Depending on the number of posts display an admin notice in the Dashboard Terms List Screen
+	 *
+	 * @since 4.4.0
+	 * @param array $notices Current ElasticPress admin notices
+	 * @return array
+	 */
+	public function maybe_display_notice_term_list_screen( $notices ) {
+		global $pagenow, $tax;
+
+		/**
+		 * Make sure we're on a term-related page in the admin dashboard.
+		 */
+		if ( ! is_admin() || 'edit-tags.php' !== $pagenow || ! $tax instanceof \WP_Taxonomy ) {
+			return $notices;
+		}
+
+		if ( ! $this->is_tax_max_count_bigger_than_items_per_cycle( $tax ) ) {
+			return $notices;
+		}
+
+		$notices['too_many_posts_on_term'] = [
+			'html'    => sprintf(
+				/* translators: Sync Page URL */
+				__( 'Depending on the number of posts associated with a term, you may need to <a href="%s">resync</a> after editing or deleting it.', 'elasticpress' ),
+				Utils\get_sync_url()
+			),
+			'type'    => 'warning',
+			'dismiss' => true,
+		];
+
+		return $notices;
+	}
+
+	/**
 	 * When a post's terms are changed, re-index.
 	 *
 	 * This catches term deletions via wp_delete_term(), because that function internally loops over all attached objects
@@ -490,6 +603,20 @@ class SyncManager extends SyncManagerAbstract {
 		// Find ID of all attached posts
 		$object_ids = Utils\get_term_object_ids( [ $term_id ], $taxonomy );
 
+		// VIP: Don't skip terms with more posts than one index cycle (upstream 4.4.0 does). mu-plugins
+		// skips this action itself and sends big terms to its queue.
+		$should_skip = false;
+
+		// If the current term is not attached, check if the child terms are attached to the post
+		if ( empty( $object_ids ) ) {
+			$child_terms = get_term_children( $term_id, $taxonomy );
+			if ( ! empty( $child_terms ) && ! is_wp_error( $child_terms ) ) {
+				$object_ids = Utils\get_term_object_ids( $child_terms, $taxonomy );
+
+				// VIP: mu-plugins only counts the term's own posts, so child terms' posts keep upstream's limit.
+				$should_skip = count( $object_ids ) > IndexHelper::factory()->get_index_default_per_page();
+			}
+		}
 		if ( ! count( $object_ids ) ) {
 			return;
 		}
@@ -505,11 +632,9 @@ class SyncManager extends SyncManagerAbstract {
 		 * @param {array}  $object_ids IDs of the objects attached to the term id.
 		 * @return {bool}  New value of whether to skip running action_edited_term or not
 		 */
-		if ( apply_filters( 'ep_skip_action_edited_term', false, $term_id, $tt_id, $taxonomy, $object_ids ) ) {
+		if ( apply_filters( 'ep_skip_action_edited_term', $should_skip, $term_id, $tt_id, $taxonomy, $object_ids ) ) {
 			return;
 		}
-
-		$indexable = Indexables::factory()->get( $this->indexable_slug );
 
 		// Add all of them to the queue
 		foreach ( $object_ids as $post_id ) {
@@ -627,6 +752,53 @@ class SyncManager extends SyncManagerAbstract {
 	}
 
 	/**
+	 * DEPRECATED. Clear the cache of the total fields limit
+	 *
+	 * @since 4.4.0
+	 */
+	public function clear_total_fields_limit_cache() {
+		_deprecated_function( __METHOD__, '4.7.0', '\ElasticPress\Indexable\Post\SyncManager::clear_index_settings_cache()' );
+	}
+
+	/**
+	 * Clear the cache of the total fields limit
+	 *
+	 * @param int $post_id The post ID
+	 * @since 4.4.0
+	 */
+	public function clear_meta_keys_db_per_post_type_cache_by_post_id( $post_id ) {
+		$post_type = get_post_type( $post_id );
+		if ( $post_type ) {
+			$this->clear_meta_keys_db_cache( $post_type );
+		}
+	}
+
+	/**
+	 * Clear the cache of the total fields limit
+	 *
+	 * @param int|array $meta_id Meta ID
+	 * @param int       $post_id The post ID
+	 * @since 4.4.0
+	 */
+	public function clear_meta_keys_db_per_post_type_cache_by_meta( $meta_id, $post_id ) {
+		$post_type = get_post_type( $post_id );
+		if ( $post_type ) {
+			$this->clear_meta_keys_db_cache( $post_type );
+		}
+	}
+
+	/**
+	 * Clear the cache of the total fields limit
+	 *
+	 * @param string $post_type The post type
+	 * @since 4.4.0
+	 */
+	protected function clear_meta_keys_db_cache( $post_type ) {
+		delete_transient( 'ep_meta_field_keys' );
+		delete_transient( 'ep_meta_field_keys_' . $post_type );
+	}
+
+	/**
 	 * Check if post attributes (post status, taxonomy, and type) match what is needed to reindex or not.
 	 *
 	 * @param int    $post_id  The post ID.
@@ -673,7 +845,53 @@ class SyncManager extends SyncManagerAbstract {
 			return false;
 		}
 
+		// VIP: No cap on queued posts here (upstream 4.4.0 stops at one index cycle). mu-plugins sends big
+		// term edits to its own queue before they get here.
 		return true;
+	}
+
+	/**
+	 * Given a taxonomy, check if the term with most posts is under or above the number set as Content Items per Index Cycle.
+	 *
+	 * The result will be cached in a transient. Its TTL will depend on the result:
+	 * If it is determined we have a term with more posts, cache it for more time.
+	 *
+	 * @since 4.4.0
+	 * @param \WP_Taxonomy $tax The taxonomy object
+	 * @return boolean
+	 */
+	protected function is_tax_max_count_bigger_than_items_per_cycle( \WP_Taxonomy $tax ) : bool {
+		$transient_name   = "ep_term_max_count_{$tax->name}";
+		$cached_max_count = get_transient( $transient_name );
+
+		if ( is_integer( $cached_max_count ) ) {
+			return $cached_max_count > IndexHelper::factory()->get_index_default_per_page();
+		}
+
+		$max_count = get_terms(
+			[
+				'taxonomy' => $tax->name,
+				'orderby'  => 'count',
+				'order'    => 'DESC',
+				'number'   => 1,
+				'count'    => true,
+			]
+		);
+
+		if ( ! is_array( $max_count ) || ! count( $max_count ) || ! $max_count[0] instanceof \WP_Term || ! is_integer( $max_count[0]->count ) ) {
+			set_transient( $transient_name, 0, HOUR_IN_SECONDS );
+			return false;
+		}
+
+		$is_max_count_bigger = $max_count[0]->count > IndexHelper::factory()->get_index_default_per_page();
+
+		set_transient(
+			$transient_name,
+			$max_count[0]->count,
+			$is_max_count_bigger ? DAY_IN_SECONDS : HOUR_IN_SECONDS
+		);
+
+		return $is_max_count_bigger;
 	}
 
 	/**
@@ -724,5 +942,22 @@ class SyncManager extends SyncManagerAbstract {
 		if ( ! $post_before->post_password && $post_after->post_password ) {
 			Indexables::factory()->get( $this->indexable_slug )->delete( $post_id, false );
 		}
+	}
+
+	/**
+	 * Sync ES index when attached or detached action is called.
+	 *
+	 * @since 4.7.0
+	 * @param string $action        Attach/detach action
+	 * @param int    $attachment_id The attachment ID
+	 */
+	public function action_sync_on_media_attach( $action, $attachment_id ) {
+		$indexable            = Indexables::factory()->get( $this->indexable_slug );
+		$indexable_post_types = $indexable->get_indexable_post_types();
+
+		if ( ! in_array( 'attachment', $indexable_post_types, true ) ) {
+			return;
+		}
+		$this->action_sync_on_update( $attachment_id );
 	}
 }

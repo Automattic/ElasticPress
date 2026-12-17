@@ -52,14 +52,49 @@ function get_epio_credentials() {
 }
 
 /**
+ * Get WP capability needed for a user to interact with ElasticPress in the admin
+ *
+ * @since 4.5.0
+ * @return string
+ */
+function get_capability() : string {
+	/**
+	 * Filter the WP capability needed to interact with ElasticPress in the admin
+	 *
+	 * @since 4.5.0
+	 * @hook ep_capability
+	 * @param  {string} $capability Capability name. Defaults to `'manage_elasticpress'`
+	 * @return {string} New capability value
+	 */
+	return apply_filters( 'ep_capability', 'manage_elasticpress' );
+}
+
+/**
+ * Get WP capability needed for a user to interact with ElasticPress in the network admin
+ *
+ * @since 4.5.0
+ * @return string
+ */
+function get_network_capability() : string {
+	/**
+	 * Filter the WP capability needed to interact with ElasticPress in the network admin
+	 *
+	 * @since 4.5.0
+	 * @hook ep_network_capability
+	 * @param  {string} $capability Capability name. Defaults to `'manage_network_elasticpress'`
+	 * @return {string} New capability value
+	 */
+	return apply_filters( 'ep_network_capability', 'manage_network_elasticpress' );
+}
+
+/**
  * Get mapped capabilities for post types
  *
  * @since 4.5.0
  * @return array
  */
-function get_post_map_capabilities(): array {
-	// VIP: upstream uses its own ElasticPress capability, which this fork doesn't have. Use the one its admin screens require.
-	$capability = 'manage_options';
+function get_post_map_capabilities() : array {
+	$capability = get_capability();
 
 	return [
 		'edit_post'          => $capability,
@@ -98,14 +133,15 @@ function get_shield_credentials() {
  * @return string|bool
  */
 function get_index_prefix() {
-	if ( defined( 'EP_INDEX_PREFIX' ) && EP_INDEX_PREFIX ) {
-		$prefix = EP_INDEX_PREFIX;
-	} elseif ( defined( 'EP_IS_NETWORK' ) && EP_IS_NETWORK && is_epio() ) {
-		$prefix = get_site_option( 'ep_prefix', false );
+	if ( defined( 'EP_INDEX_PREFIX' ) && \EP_INDEX_PREFIX ) {
+		$prefix = \EP_INDEX_PREFIX;
 	} elseif ( is_epio() ) {
-		$prefix = get_option( 'ep_prefix', false );
-
-		if ( '-' !== substr( $prefix, - 1 ) ) {
+		$credentials = get_epio_credentials();
+		$prefix      = $credentials['username'];
+		if (
+			( ! defined( 'EP_IS_NETWORK' ) || ! EP_IS_NETWORK ) &&
+			( '-' !== substr( $prefix, - 1 ) )
+		) {
 			$prefix .= '-';
 		}
 	} else {
@@ -142,17 +178,15 @@ function is_epio() {
  * @return boolean
  */
 function is_site_indexable( $blog_id = null ) {
-	if ( is_multisite() ) {
-		$site = get_site( $blog_id );
-
-		$is_indexable = get_blog_option( (int) $blog_id, 'ep_indexable', 'yes' );
-
-		if ( 'no' === $is_indexable || $site['deleted'] || $site['archived'] || $site['spam'] ) {
-			return false;
-		}
+	if ( ! is_multisite() ) {
+		return true;
 	}
 
-	return true;
+	$site = get_site( $blog_id );
+
+	$is_indexable = get_site_meta( $site['blog_id'], 'ep_indexable', true );
+
+	return 'no' !== $is_indexable && ! $site['deleted'] && ! $site['archived'] && ! $site['spam'];
 }
 
 /**
@@ -263,14 +297,42 @@ function get_site( $site_id ) {
 /**
  * Wrapper function for get_sites - allows us to have one central place for the `ep_indexable_sites` filter
  *
- * @param int $limit The maximum amount of sites retrieved, Use 0 to return all sites.
- * @since  3.0
+ * @param int  $limit          The maximum amount of sites retrieved, Use 0 to return all sites.
+ * @param bool $only_indexable Whether should be returned only indexable sites or not.
+ * @since 3.0, 4.7.0 added `$only_indexable`
  * @return array
  */
-function get_sites( $limit = 0 ) {
-
+function get_sites( $limit = 0, $only_indexable = false ) {
 	if ( ! is_multisite() ) {
 		return [];
+	}
+
+	$args = [
+		'limit'  => $limit,
+		'number' => $limit,
+	];
+
+	if ( $only_indexable ) {
+		$args = array_merge(
+			$args,
+			[
+				'spam'       => 0,
+				'deleted'    => 0,
+				'archived'   => 0,
+				'meta_query' => [
+					'relation' => 'OR',
+					[
+						'key'     => 'ep_indexable',
+						'value'   => 'no',
+						'compare' => '!=',
+					],
+					[
+						'key'     => 'ep_indexable',
+						'compare' => 'NOT EXISTS',
+					],
+				],
+			]
+		);
 	}
 
 	/**
@@ -281,13 +343,7 @@ function get_sites( $limit = 0 ) {
 	 * @param  {array} $args Array of args to query sites with. See WP_Site_Query
 	 * @return {array} New arguments
 	 */
-	$args = apply_filters(
-		'ep_indexable_sites_args',
-		array(
-			'limit'  => $limit,
-			'number' => $limit,
-		)
-	);
+	$args = apply_filters( 'ep_indexable_sites_args', $args );
 
 	$site_objects = \get_sites( $args );
 	$sites        = [];
@@ -455,18 +511,13 @@ function get_term_tree( $all_terms, $orderby = 'count', $order = 'desc', $flat =
 }
 
 /**
- * Returns the defaiult language for ES mapping.
+ * Returns the default language for ES mapping.
  *
  * @return string Default EP language.
  */
 function get_language() {
-	if ( defined( 'EP_IS_NETWORK' ) && EP_IS_NETWORK ) {
-		$ep_language = get_site_option( 'ep_language' );
-	} else {
-		$ep_language = get_option( 'ep_language' );
-	}
-
-	$ep_language = ! empty( $ep_language ) ? $ep_language : get_locale();
+	$ep_language = get_option( 'ep_language' );
+	$ep_language = ! empty( $ep_language ) ? $ep_language : 'site-default';
 
 	/**
 	 * Filter the default language to use at index time
@@ -550,7 +601,7 @@ function update_option( $option, $value, $autoload = null ) {
  * @since 3.6.0
  * @param string $option        Name of the option to get.
  * @param mixed  $default_value Default value.
- * @return bool
+ * @return mixed
  */
 function get_option( $option, $default_value = false ) {
 	// VIP: Each site should have its own option.
@@ -673,10 +724,10 @@ function is_integrated_request( $context, $types = [] ) {
  * @return string|array
  */
 function get_asset_info( $slug, $attribute = null ) {
-	if ( file_exists( EP_PATH . 'dist/js/' . $slug . '.min.asset.php' ) ) {
-		$asset = require EP_PATH . 'dist/js/' . $slug . '.min.asset.php';
-	} elseif ( file_exists( EP_PATH . 'dist/css/' . $slug . '.min.asset.php' ) ) {
-		$asset = require EP_PATH . 'dist/css/' . $slug . '.min.asset.php';
+	if ( file_exists( EP_PATH . 'dist/js/' . $slug . '.asset.php' ) ) {
+		$asset = require EP_PATH . 'dist/js/' . $slug . '.asset.php';
+	} elseif ( file_exists( EP_PATH . 'dist/css/' . $slug . '.asset.php' ) ) {
+		$asset = require EP_PATH . 'dist/css/' . $slug . '.asset.php';
 	} else {
 		return null;
 	}
@@ -836,4 +887,140 @@ function get_term_object_ids( array $term_ids, string $taxonomy, int $limit = 0 
 	}
 
 	return $object_ids;
+}
+
+/**
+ * Return the Sync Page URL.
+ *
+ * @since 4.4.0
+ * @param boolean $do_sync Whether the link should or should not start a resync.
+ * @return string
+ */
+function get_sync_url( bool $do_sync = false ) : string {
+	$page = 'admin.php?page=elasticpress-sync';
+	if ( $do_sync ) {
+		$page .= '&do_sync';
+	}
+	return ( defined( 'EP_IS_NETWORK' ) && EP_IS_NETWORK ) ?
+		network_admin_url( $page ) :
+		admin_url( $page );
+}
+
+/**
+ * Generate a common prefix to be used while generating a request ID.
+ *
+ * Uses the return of `get_index_prefix()` by default.
+ *
+ * @since 4.5.0
+ * @return string
+ */
+function get_request_id_base() {
+	/**
+	 * Filter the base of requests IDs. Uses the return of `get_index_prefix()` by default.
+	 *
+	 * @hook ep_request_id_base
+	 * @since 4.5.0
+	 * @param {string} $request_id_base Request ID base
+	 * @return {string} New Request ID base
+	 */
+	return apply_filters( 'ep_request_id_base', str_replace( '-', '', get_index_prefix() ) );
+}
+
+/**
+ * Generate a Request ID.
+ *
+ * The function concatenates the indices prefix to a random UUID4.
+ *
+ * @since 4.5.0
+ * @return string
+ */
+function generate_request_id() : string {
+	$uuid = str_replace( '-', '', wp_generate_uuid4() );
+
+	/**
+	 * Filter the ID generated to identify a request.
+	 *
+	 * @hook ep_request_id
+	 * @since 4.5.0
+	 * @param {string} $request_id Request ID. By default formed by the indices prefix and a random UUID4.
+	 * @return {string} New Request ID
+	 */
+	return apply_filters( 'ep_request_id', get_request_id_base() . $uuid );
+}
+
+/**
+ * Given an Elasticsearch response, try to find an error message.
+ *
+ * @since 4.6.0
+ * @param mixed $response The Elasticsearch response
+ * @return string
+ */
+function get_elasticsearch_error_reason( $response ) : string {
+	if ( is_string( $response ) ) {
+		return $response;
+	}
+
+	if ( ! is_array( $response ) ) {
+		return var_export( $response, true ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions
+	}
+
+	if ( ! empty( $response['reason'] ) ) {
+		return (string) $response['reason'];
+	}
+
+	if ( ! empty( $response['result']['error'] ) && ! empty( $response['result']['error']['root_cause'][0]['reason'] ) ) {
+		return (string) $response['result']['error']['root_cause'][0]['reason'];
+	}
+
+	if ( ! empty( $response['result']['errors'] ) && ! empty( $response['result']['items'] ) && ! empty( $response['result']['items'][0]['index']['error']['reason'] ) ) {
+		return (string) $response['result']['items'][0]['index']['error']['reason'];
+	}
+
+	return '';
+}
+
+/**
+ * Use the correct set_transient option function depending on the context (multisite or not)
+ *
+ * @since 4.7.0
+ * @param string $transient  Transient name. Expected to not be SQL-escaped.
+ *                           Must be 172 characters or fewer in length.
+ * @param mixed  $value      Transient value. Must be serializable if non-scalar.
+ *                           Expected to not be SQL-escaped.
+ * @param int    $expiration Optional. Time until expiration in seconds. Default 0 (no expiration).
+ * @return bool True if the value was set, false otherwise.
+ */
+function set_transient( $transient, $value, $expiration = 0 ) {
+	if ( defined( 'EP_IS_NETWORK' ) && EP_IS_NETWORK ) {
+		return \set_site_transient( $transient, $value, $expiration );
+	}
+	return \set_transient( $transient, $value, $expiration );
+}
+
+/**
+ * Use the correct get_transient function depending on the context (multisite or not)
+ *
+ * @since 4.7.0
+ * @param string $transient Transient name. Expected to not be SQL-escaped.
+ * @return mixed Value of transient.
+ */
+function get_transient( $transient ) {
+	if ( defined( 'EP_IS_NETWORK' ) && EP_IS_NETWORK ) {
+		return \get_site_transient( $transient );
+	}
+	return \get_transient( $transient );
+}
+
+/**
+ * Use the correct delete_transient function depending on the context (multisite or not)
+ *
+ * @since 4.7.0
+ * @param string $transient Transient name. Expected to not be SQL-escaped.
+ * @return bool True if the transient was deleted, false otherwise.
+ */
+function delete_transient( $transient ) {
+	if ( defined( 'EP_IS_NETWORK' ) && EP_IS_NETWORK ) {
+		return \delete_site_transient( $transient );
+	}
+	return \delete_transient( $transient );
 }

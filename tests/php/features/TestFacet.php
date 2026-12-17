@@ -65,6 +65,16 @@ class TestFacet extends BaseTestCase {
 		$this->assertSelectedTax( [ 'dolor' => true ], 'taxonomy', $selected );
 		$this->assertArrayHasKey( 'post_type', $selected );
 		$this->assertSame( 'posttype', $selected['post_type'] );
+
+		// test when filter value is an array.
+		parse_str( 'ep_filter_category[]=dolor&ep_post_type_filter[]=post&ep_date_filter[]=2026&ep_meta_filter_color[]=red&ep_meta_range_filter_price_min[]=1&ep_filter_othertax=amet', $_GET );
+		$selected = $facet_feature->get_selected();
+		$this->assertArrayNotHasKey( 'ep_post_type', $selected );
+		$this->assertArrayNotHasKey( 'ep_date', $selected );
+		$this->assertArrayNotHasKey( 'meta', $selected );
+		$this->assertArrayNotHasKey( 'meta-range', $selected );
+		// VIP: ElasticPress 4.7 names this helper assertSelectedTax() (upstream 5.x: assert_selected_tax()).
+		$this->assertSelectedTax( [ 'amet' => true ], 'othertax', $selected );
 	}
 
 	/**
@@ -103,16 +113,16 @@ class TestFacet extends BaseTestCase {
 			],
 		];
 
-		$this->assertEquals( '/?ep_filter_category=augue%2Cconsectetur', $facet_feature->build_query_url( $filters ) );
+		$this->assertEquals( '/?ep_filter_category=augue,consectetur', $facet_feature->build_query_url( $filters ) );
 
 		// test when search parameter is empty.
 		$filters['s'] = '';
-		$this->assertEquals( '/?ep_filter_category=augue%2Cconsectetur&s=', $facet_feature->build_query_url( $filters ) );
+		$this->assertEquals( '/?ep_filter_category=augue,consectetur&s=', $facet_feature->build_query_url( $filters ) );
 
 		$_SERVER['REQUEST_URI'] = 'test/page/1';
 
 		$filters['s'] = 'dolor';
-		$this->assertEquals( 'test/?ep_filter_category=augue%2Cconsectetur&s=dolor', $facet_feature->build_query_url( $filters ) );
+		$this->assertEquals( 'test/?ep_filter_category=augue,consectetur&s=dolor', $facet_feature->build_query_url( $filters ) );
 
 		/**
 		 * Test the `ep_facet_query_string` filter.
@@ -129,12 +139,12 @@ class TestFacet extends BaseTestCase {
 		/**
 		 * (Indirectly) test the `ep_facet_filter_name` filter
 		 */
-		$change_ep_facet_filter_name = function ( $original_name ) {
+		$change_ep_facet_filter_name = function( $original_name ) {
 			$this->assertEquals( 'ep_filter_', $original_name );
 			return 'ep_custom_filter_';
 		};
 		add_filter( 'ep_facet_filter_name', $change_ep_facet_filter_name );
-		$this->assertEquals( 'test/?ep_custom_filter_category=augue%2Cconsectetur&s=dolor', $facet_feature->build_query_url( $filters ) );
+		$this->assertEquals( 'test/?ep_custom_filter_category=augue,consectetur&s=dolor', $facet_feature->build_query_url( $filters ) );
 		remove_filter( 'ep_facet_filter_name', $change_ep_facet_filter_name );
 	}
 
@@ -162,6 +172,46 @@ class TestFacet extends BaseTestCase {
 	}
 
 	/**
+	 * Test get_allowed_query_args
+	 *
+	 * @since 4.5.1
+	 * @group facets
+	 */
+	public function testGetAllowedQueryArgs() {
+		$facet_feature = Features::factory()->get_registered_feature( 'facets' );
+
+		$default_allowed_args = [
+			// Default:
+			's',
+			'post_type',
+			'orderby',
+			// Taxonomy related:
+			'cat',
+			'category_name',
+			'post_format',
+			'product_brand',
+			'product_cat',
+			'product_tag',
+			'tag',
+			'taxonomy',
+			'term',
+		];
+
+		$this->assertEqualsCanonicalizing( $default_allowed_args, $facet_feature->get_allowed_query_args() );
+
+		/**
+		 * Test the `ep_facet_allowed_query_args` filter
+		 */
+		$add_allowed_query_arg = function ( $allowed ) {
+			$allowed[] = 'test';
+			return $allowed;
+		};
+		add_filter( 'ep_facet_allowed_query_args', $add_allowed_query_arg );
+
+		$this->assertEqualsCanonicalizing( array_merge( $default_allowed_args, [ 'test' ] ), $facet_feature->get_allowed_query_args() );
+	}
+
+	/**
 	 * Utilitary function for the testGetSelected test.
 	 *
 	 * Private as it is super specific and not likely to be extended.
@@ -176,5 +226,132 @@ class TestFacet extends BaseTestCase {
 		$this->assertCount( 1, $selected['taxonomies'] );
 		$this->assertArrayHasKey( $taxonomy, $selected['taxonomies'] );
 		$this->assertSame( $terms, $selected['taxonomies'][ $taxonomy ]['terms'] );
+	}
+
+	/**
+	 * Test facet type registration
+	 *
+	 * @since 4.3.0
+	 * @group facets
+	 */
+	public function testFacetTypeRegistration() {
+		$facet_type = $this->getMockForAbstractClass( '\ElasticPress\Feature\Facets\FacetType' );
+		$facet_type->expects( $this->exactly( 1 ) )->method( 'setup' );
+
+		$register_facet_type = function( $types ) use ( $facet_type ) {
+			$types['test_custom'] = get_class( $facet_type );
+			return $types;
+		};
+
+		add_filter( 'ep_facet_types', $register_facet_type );
+
+		$facets = new \ElasticPress\Feature\Facets\Facets();
+
+		$this->assertArrayHasKey( 'test_custom', $facets->types );
+		$this->assertInstanceOf( get_class( $facet_type ), $facets->types['test_custom'] );
+
+		// Make sure it uses our instance
+		$facets->types['test_custom'] = $facet_type;
+
+		$facets->setup();
+	}
+
+	/**
+	 * Test if the `ep_facet_adding_agg_filters` flag is set in `set_agg_filters`
+	 *
+	 * @since 4.5.0
+	 * @group facets
+	 */
+	public function testSetAggFilterAddingAggFiltersFlag() {
+		$facet_feature = Features::factory()->get_registered_feature( 'facets' );
+
+		$query_args = [
+			'ep_facet'    => 1,
+			'post_type'   => 'post',
+			'post_status' => 'publish',
+		];
+
+		$check_flag = function ( $query_args ) {
+			$this->assertTrue( $query_args['ep_facet_adding_agg_filters'] );
+			return $query_args;
+		};
+		add_filter( 'ep_facet_agg_filters', $check_flag );
+
+		$previous_filter_count = did_filter( 'ep_facet_agg_filters' );
+		$facet_feature->set_agg_filters( [], $query_args, new \WP_Query() );
+		$current_filter_count = did_filter( 'ep_facet_agg_filters' );
+
+		$this->assertGreaterThan( $previous_filter_count, $current_filter_count );
+	}
+
+	/**
+	 * Test apply_facets_filters
+	 *
+	 * @since 4.4.0
+	 * @group facets
+	 */
+	public function testApplyFacetsFilters() {
+		$facet_feature = Features::factory()->get_registered_feature( 'facets' );
+
+		$new_filters = $facet_feature->apply_facets_filters( [], [], new \WP_Query( [] ) );
+		$this->assertSame( [], $new_filters );
+
+		/**
+		 * Test the `ep_facet_query_filters` filter
+		 */
+		$add_filter = function( $filters, $args, $query ) {
+			$filters[] = [
+				'terms' => [
+					'post_type' => [ 'post', 'page' ],
+				],
+			];
+
+			$this->assertSame( [], $args );
+			$this->assertInstanceOf( '\WP_Query', $query );
+
+			return $filters;
+		};
+		add_filter( 'ep_facet_query_filters', $add_filter, 10, 3 );
+		add_filter( 'ep_is_facetable', '__return_true' );
+
+		$new_filters     = $facet_feature->apply_facets_filters( [], [], new \WP_Query( [] ) );
+		$expected_filter = [
+			'facets' => [
+				'bool' => [
+					'must' => [
+						[
+							'terms' => [
+								'post_type' => [ 'post', 'page' ],
+							],
+						],
+					],
+				],
+			],
+		];
+		$this->assertSame( $expected_filter, $new_filters );
+
+		/**
+		 * Changing the match type should change from `must` to `should`
+		 */
+		$change_match_type = function () {
+			return 'any';
+		};
+		add_filter( 'ep_facet_match_type', $change_match_type );
+
+		$new_filters     = $facet_feature->apply_facets_filters( [], [], new \WP_Query( [] ) );
+		$expected_filter = [
+			'facets' => [
+				'bool' => [
+					'should' => [
+						[
+							'terms' => [
+								'post_type' => [ 'post', 'page' ],
+							],
+						],
+					],
+				],
+			],
+		];
+		$this->assertSame( $expected_filter, $new_filters );
 	}
 }

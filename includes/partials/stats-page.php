@@ -6,9 +6,8 @@
  * @package elasticpress
  */
 
-use ElasticPress\Stats as Stats;
-use ElasticPress\Elasticsearch as Elasticsearch;
-use ElasticPress\Utils as Utils;
+use ElasticPress\Stats;
+use ElasticPress\Utils;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
@@ -68,14 +67,6 @@ $totals       = Stats::factory()->get_totals();
 					<div class="ep-totals-column inside">
 						<p class="ep-totals-title"><?php esc_html_e( 'Total Memory', 'elasticpress' ); ?></p>
 						<p class="ep-totals-data"><?php echo esc_html( Stats::factory()->convert_to_readable_size( $totals['memory'] ) ); ?></p>
-					</div>
-				</div>
-			</div>
-			<div class="stats-queries postbox">
-				<h2 class="hndle"><?php esc_html_e( 'Queries & Indexing Time', 'elasticpress' ); ?></h2>
-				<div class="ep-qchart-container">
-					<div class="inside">
-						<canvas id="queriesTimeChart" width="400" height="400"></canvas>
 					</div>
 				</div>
 			</div>

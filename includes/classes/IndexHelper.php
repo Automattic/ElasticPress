@@ -2,15 +2,18 @@
 /**
  * Index Helper
  *
+ * NOTE: As explained in the doc linked below, the dashboard sync exits after each output()
+ * call, to respond to the AJAX request. That means this script will be called several times
+ * while syncing via dashboard, relying on the index_meta to pick it up where it stopped.
+ *
  * @since 4.0.0
- * @see docs/indexing-process.md
- * @see http://10up.github.io/ElasticPress/tutorial-indexing-process.html
+ * @see https://elasticpress.zendesk.com/hc/en-us/articles/16672117103501-Sync-Process
  * @package elasticpress
  */
 
 namespace ElasticPress;
 
-use ElasticPress\Utils as Utils;
+use ElasticPress\Utils;
 
 /**
  * Index Helper Class.
@@ -69,11 +72,24 @@ class IndexHelper {
 		add_filter( 'wp_php_error_message', [ $this, 'wp_handle_index_error' ], 10, 2 );
 
 		$this->index_meta = Utils\get_indexing_status();
-		$this->args       = $args;
+
+		/**
+		 * Filter the sync arguments
+		 *
+		 * @since 4.5.0
+		 * @hook ep_sync_args
+		 * @param {array} $args Sync arguments
+		 * @param {array} $index_meta Current index meta
+		 * @return {array} New sync arguments
+		 */
+		$this->args = apply_filters( 'ep_sync_args', $args, $this->index_meta );
 
 		if ( false === $this->index_meta ) {
 			$this->build_index_meta();
 		}
+
+		// For the dashboard, this will be called and exit the script until the queue is empty again.
+		$this->flush_messages_queue();
 
 		while ( $this->has_items_to_be_processed() ) {
 			$this->process_sync_item();
@@ -111,6 +127,26 @@ class IndexHelper {
 			'offset' :
 			'id_range';
 
+		/*
+		 * VIP: get_index_names() lists the indices of every site on multisite. Unless the sync covers the network,
+		 * only list the current site's, like upstream: ep_index_meta keeps the list and is saved after every batch.
+		 */
+		if ( defined( 'EP_IS_NETWORK' ) && EP_IS_NETWORK && isset( $this->args['network_wide'] ) ) {
+			$index_names = Elasticsearch::factory()->get_index_names( 'all' );
+		} else {
+			$index_names = array_map(
+				function ( $indexable ) {
+					return $indexable->get_index_name();
+				},
+				Indexables::factory()->get_all( null, false, 'all' )
+			);
+		}
+
+		$starting_indices = array_intersect(
+			$index_names,
+			wp_list_pluck( Elasticsearch::factory()->get_cluster_indices(), 'index' )
+		);
+
 		$this->index_meta = [
 			'method'            => ! empty( $this->args['method'] ) ? $this->args['method'] : 'web',
 			'put_mapping'       => ! empty( $this->args['put_mapping'] ),
@@ -121,6 +157,8 @@ class IndexHelper {
 			'network_alias'     => [],
 			'start_time'        => microtime( true ),
 			'start_date_time'   => $start_date_time ? $start_date_time->format( DATE_ATOM ) : false,
+			'starting_indices'  => $starting_indices,
+			'messages_queue'    => [],
 			'totals'            => [
 				'total'      => 0,
 				'synced'     => 0,
@@ -131,8 +169,8 @@ class IndexHelper {
 			],
 		];
 
-		$global_indexables     = $this->filter_indexables( Indexables::factory()->get_all( true, true ) );
-		$non_global_indexables = $this->filter_indexables( Indexables::factory()->get_all( false, true ) );
+		$global_indexables     = $this->filter_indexables( Indexables::factory()->get_all( true, true, 'all' ) );
+		$non_global_indexables = $this->filter_indexables( Indexables::factory()->get_all( false, true, 'all' ) );
 
 		$is_network_wide = isset( $this->args['network_wide'] ) && ! is_null( $this->args['network_wide'] );
 
@@ -141,32 +179,21 @@ class IndexHelper {
 				$this->args['network_wide'] = 0;
 			}
 
-			$sites = Utils\get_sites( $this->args['network_wide'] );
+			$sites = Utils\get_sites( $this->args['network_wide'], true );
 
 			foreach ( $sites as $site ) {
-				if ( ! Utils\is_site_indexable( $site['blog_id'] ) ) {
-					continue;
-				}
-
 				switch_to_blog( $site['blog_id'] );
 
 				foreach ( $non_global_indexables as $indexable ) {
-					$sync_stack_item = [
-						'url'         => untrailingslashit( $site['domain'] . $site['path'] ),
-						'blog_id'     => (int) $site['blog_id'],
-						'indexable'   => $indexable,
-						'put_mapping' => ! empty( $this->args['put_mapping'] ),
-					];
+					$this->add_sync_item_to_stack(
+						[
+							'url'       => untrailingslashit( $site['domain'] . $site['path'] ),
+							'blog_id'   => (int) $site['blog_id'],
+							'indexable' => $indexable,
+						]
+					);
 
-					$this->index_meta['current_sync_item'] = $sync_stack_item;
-
-					$objects_to_index = $this->get_objects_to_index();
-
-					$sync_stack_item['found_items'] = $objects_to_index['total_objects'] ?? 0;
-
-					$this->index_meta['sync_stack'][] = $sync_stack_item;
-
-					if ( ! in_array( $indexable, $this->index_meta['network_alias'], true ) ) {
+					if ( Indexables::factory()->is_active( $indexable ) && ! in_array( $indexable, $this->index_meta['network_alias'], true ) ) {
 						$this->index_meta['network_alias'][] = $indexable;
 					}
 				}
@@ -175,36 +202,22 @@ class IndexHelper {
 			restore_current_blog();
 		} else {
 			foreach ( $non_global_indexables as $indexable ) {
-				$sync_stack_item = [
-					'url'         => untrailingslashit( home_url() ),
-					'blog_id'     => (int) get_current_blog_id(),
-					'indexable'   => $indexable,
-					'put_mapping' => ! empty( $this->args['put_mapping'] ),
-				];
-
-				$this->index_meta['current_sync_item'] = $sync_stack_item;
-
-				$objects_to_index = $this->get_objects_to_index();
-
-				$sync_stack_item['found_items'] = $objects_to_index['total_objects'] ?? 0;
-
-				$this->index_meta['sync_stack'][] = $sync_stack_item;
+				$this->add_sync_item_to_stack(
+					[
+						'url'       => untrailingslashit( home_url() ),
+						'blog_id'   => (int) get_current_blog_id(),
+						'indexable' => $indexable,
+					]
+				);
 			}
 		}
 
 		foreach ( $global_indexables as $indexable ) {
-			$sync_stack_item = [
-				'indexable'   => $indexable,
-				'put_mapping' => ! empty( $this->args['put_mapping'] ),
-			];
-
-			$this->index_meta['current_sync_item'] = $sync_stack_item;
-
-			$objects_to_index = $this->get_objects_to_index();
-
-			$sync_stack_item['found_items'] = $objects_to_index['total_objects'] ?? 0;
-
-			$this->index_meta['sync_stack'][] = $sync_stack_item;
+			$this->add_sync_item_to_stack(
+				[
+					'indexable' => $indexable,
+				]
+			);
 		}
 
 		$this->index_meta['current_sync_item'] = false;
@@ -284,9 +297,12 @@ class IndexHelper {
 				]
 			);
 
-			$indexable = Indexables::factory()->get( $this->index_meta['current_sync_item']['indexable'] );
+			$indexable_slug = $this->index_meta['current_sync_item']['indexable'];
+			$indexable      = Indexables::factory()->get( $this->index_meta['current_sync_item']['indexable'] );
 
-			if ( ! empty( $this->index_meta['current_sync_item']['blog_id'] ) && defined( 'EP_IS_NETWORK' ) && EP_IS_NETWORK ) {
+			if ( ! Indexables::factory()->is_active( $indexable_slug ) ) {
+				return $this->process_not_active_indexable_sync_item();
+			} elseif ( ! empty( $this->index_meta['current_sync_item']['blog_id'] ) && defined( 'EP_IS_NETWORK' ) && EP_IS_NETWORK ) {
 				$this->output_success(
 					sprintf(
 						/* translators: 1: Indexable name, 2: Site ID */
@@ -351,7 +367,7 @@ class IndexHelper {
 		$indexable = Indexables::factory()->get( $this->index_meta['current_sync_item']['indexable'] );
 
 		$indexable->delete_index();
-		$result = $indexable->put_mapping();
+		$result = $indexable->put_mapping( 'raw' );
 
 		/**
 		 * Fires after sync put mapping is completed
@@ -381,11 +397,19 @@ class IndexHelper {
 		 */
 		do_action( 'ep_dashboard_put_mapping', $this->index_meta, 'start' );
 
-		if ( $result ) {
-			$this->output_success( esc_html__( 'Mapping sent', 'elasticpress' ) );
-		} else {
-			$this->output_error( esc_html__( 'Mapping failed', 'elasticpress' ) );
+		if ( is_wp_error( $result ) ) {
+			$this->on_error_update_and_clean( array( 'message' => $result->get_error_message() ), 'mapping' );
+			return;
 		}
+
+		$index_exists = in_array( $indexable->get_index_name(), $this->index_meta['starting_indices'], true );
+		if ( $index_exists ) {
+			$message = esc_html__( 'Mapping sent', 'elasticpress' );
+		} else {
+			$message = esc_html__( 'Index not present. Mapping sent', 'elasticpress' );
+		}
+
+		$this->output_success( $message );
 	}
 
 	/**
@@ -402,7 +426,7 @@ class IndexHelper {
 
 		$this->index_meta['from']                       = $this->index_meta['offset'];
 		$this->index_meta['found_items']                = (int) $this->current_query['total_objects'];
-		$this->index_meta['current_sync_item']['total'] = $this->index_meta['found_items'];
+		$this->index_meta['current_sync_item']['total'] = (int) $this->index_meta['current_sync_item']['found_items'];
 
 		if ( 'offset' === $this->index_meta['pagination_method'] ) {
 			$indexable = Indexables::factory()->get( $this->index_meta['current_sync_item']['indexable'] );
@@ -479,15 +503,7 @@ class IndexHelper {
 		 */
 		do_action( "ep_pre_{$this->args['method']}_index", $this->index_meta, ( $this->index_meta['start'] ? 'start' : false ), $indexable );
 
-		/**
-		 * Filter number of items to index per cycle in the dashboard
-		 *
-		 * @since  2.1
-		 * @hook ep_index_default_per_page
-		 * @param  {int} Entries per cycle
-		 * @return  {int} New number of entries
-		 */
-		$per_page = apply_filters( 'ep_index_default_per_page', Utils\get_option( 'ep_bulk_setting', 350 ) );
+		$per_page = $this->get_index_default_per_page();
 
 		if ( ! empty( $this->args['per_page'] ) ) {
 			$per_page = $this->args['per_page'];
@@ -718,7 +734,7 @@ class IndexHelper {
 					$wp_error_messages
 				);
 
-				$this->output( implode( "\n", $wp_error_messages ), 'warning' );
+				$this->queue_message( $wp_error_messages, 'warning' );
 			} elseif ( count( $failed_objects ) ) {
 				$errors_output = $this->output_index_errors( $failed_objects );
 
@@ -731,8 +747,9 @@ class IndexHelper {
 				);
 
 				$this->index_meta['current_sync_item']['failed'] += count( $failed_objects );
+				$error_type                                       = ! empty( $this->args['stop_on_error'] ) ? 'error' : 'warning';
 
-				$this->output( $errors_output, 'warning' );
+				$this->queue_message( $errors_output, $error_type );
 			} else {
 				$this->index_meta['current_sync_item']['synced'] += count( $queued_items );
 			}
@@ -740,19 +757,18 @@ class IndexHelper {
 
 		$this->index_meta['current_sync_item']['last_processed_object_id'] = end( $this->current_query['objects'] )->ID;
 
-		$this->output(
-			sprintf(
-				/* translators: 1. Indexable type 2. Offset start, 3. Offset end, 4. Found items 5. Last object ID */
-				esc_html__( 'Processed %1$s %2$d - %3$d of %4$d. Last Object ID: %5$d', 'elasticpress' ),
-				esc_html( strtolower( $indexable->labels['plural'] ) ),
-				$this->index_meta['from'],
-				$this->index_meta['offset'],
-				$this->index_meta['found_items'],
-				$this->index_meta['current_sync_item']['last_processed_object_id']
-			),
-			'info',
-			'index_next_batch'
+		$summary = sprintf(
+			/* translators: 1. Indexable type 2. Offset start, 3. Offset end, 4. Found items 5. Last object ID */
+			esc_html__( 'Processed %1$s %2$d - %3$d of %4$d. Last Object ID: %5$d', 'elasticpress' ),
+			esc_html( strtolower( $indexable->labels['plural'] ) ),
+			$this->index_meta['from'],
+			$this->index_meta['offset'],
+			$this->index_meta['found_items'],
+			$this->index_meta['current_sync_item']['last_processed_object_id']
 		);
+
+		$this->queue_message( $summary, 'info', 'index_next_batch' );
+		$this->flush_messages_queue();
 	}
 
 	/**
@@ -760,7 +776,7 @@ class IndexHelper {
 	 * If the number of errors is less than or equal the limit, add the error message to the array (if it's not there).
 	 * Merges the new errors with the existing errors.
 	 *
-	 * @since  5.0.0
+	 * @since  4.5.1
 	 * @param int   $count Number of errors.
 	 * @param int   $num Number of errors to subtract from $limit.
 	 * @param array $errors Array of errors.
@@ -771,7 +787,7 @@ class IndexHelper {
 		/**
 		 * Filter the number of errors of a current sync that should be stored.
 		 *
-		 * @since  5.0.0
+		 * @since  4.5.1
 		 * @hook ep_current_sync_number_of_errors_stored
 		 * @param  {int} $number Number of errors to be logged.
 		 * @return {int} New value
@@ -889,16 +905,22 @@ class IndexHelper {
 	 * @since 4.2.0
 	 */
 	protected function update_last_index() {
-		$start_time = $this->index_meta['start_time'];
-		$totals     = $this->index_meta['totals'];
+		$start_time   = $this->index_meta['start_time'];
+		$totals       = $this->index_meta['totals'];
+		$method       = $this->index_meta['method'];
+		$is_full_sync = $this->index_meta['put_mapping'];
 
 		$this->index_meta = null;
 
-		$end_date_time = date_create( 'now', wp_timezone() );
+		$end_date_time  = date_create( 'now', wp_timezone() );
+		$start_time_sec = (int) $start_time;
 
-		$totals['end_date_time'] = $end_date_time ? $end_date_time->format( DATE_ATOM ) : false;
-		$totals['end_time_gmt']  = time();
-		$totals['total_time']    = microtime( true ) - $start_time;
+		$totals['end_date_time']   = $end_date_time ? $end_date_time->format( DATE_ATOM ) : false;
+		$totals['start_date_time'] = $start_time ? wp_date( DATE_ATOM, $start_time_sec ) : false;
+		$totals['end_time_gmt']    = time();
+		$totals['total_time']      = microtime( true ) - $start_time;
+		$totals['method']          = $method;
+		$totals['is_full_sync']    = $is_full_sync;
 		Utils\update_option( 'ep_last_cli_index', $totals, false );
 		Utils\update_option( 'ep_last_index', $totals, false );
 	}
@@ -950,7 +972,7 @@ class IndexHelper {
 		$indexes   = [];
 		$indexable = Indexables::factory()->get( array_shift( $this->index_meta['network_alias'] ) );
 
-		$sites = Utils\get_sites();
+		$sites = Utils\get_sites( 0, true );
 
 		foreach ( $sites as $site ) {
 			switch_to_blog( $site['blog_id'] );
@@ -1042,7 +1064,7 @@ class IndexHelper {
 		$error_text = [];
 
 		foreach ( $failed_objects as $object ) {
-			$error_text[] = $object['index']['_id'] . ' (' . $indexable->labels['singular'] . '): [' . $object['index']['error']['type'] . '] ' . $object['index']['error']['reason'];
+			$error_text[] = ! empty( $object['index'] ) ? $object['index']['_id'] . ' (' . $indexable->labels['singular'] . '): [' . $object['index']['error']['type'] . '] ' . $object['index']['error']['reason'] : (string) $object;
 		}
 
 		return $error_text;
@@ -1142,12 +1164,73 @@ class IndexHelper {
 	}
 
 	/**
+	 * Given an array, create a new sync item and add it to the stack.
+	 *
+	 * @since 4.5.0
+	 * @param array $sync_stack_item The new sync item
+	 */
+	protected function add_sync_item_to_stack( array $sync_stack_item ) {
+		$indexable_slug   = $sync_stack_item['indexable'];
+		$indexable_object = Indexables::factory()->get( $indexable_slug );
+
+		if ( ! $indexable_object ) {
+			return;
+		}
+
+		$index_exists = in_array( $indexable_object->get_index_name(), $this->index_meta['starting_indices'], true );
+
+		$sync_stack_item['put_mapping'] = ! empty( $this->args['put_mapping'] ) || ! $index_exists;
+
+		if ( ! Indexables::factory()->is_active( $indexable_slug ) ) {
+			array_unshift( $this->index_meta['sync_stack'], $sync_stack_item );
+			return;
+		}
+
+		// This is needed, because get_objects_to_index() calculates its total based on the current sync item.
+		$this->index_meta['current_sync_item'] = $sync_stack_item;
+
+		$objects_to_index = $this->get_objects_to_index();
+
+		$sync_stack_item['found_items'] = $objects_to_index['total_objects'] ?? 0;
+
+		$this->index_meta['sync_stack'][] = $sync_stack_item;
+	}
+
+	/**
+	 * Processes an indexable that is not active.
+	 *
+	 * VIP: Skip it and keep its index, like ElasticPress 4.2.2. Upstream deletes the index on a full sync, but the users
+	 * index is network-wide: a full sync on a site without the Users feature would delete the index other sites use.
+	 *
+	 * @since 4.5.0
+	 */
+	protected function process_not_active_indexable_sync_item() {
+		$this->index_meta['current_sync_item'] = null;
+	}
+
+	/**
 	 * Resets some values to reduce memory footprint.
 	 */
 	protected function stop_the_insanity() {
-		global $wpdb, $wp_object_cache, $wp_actions, $wp_filter;
+		global $wpdb, $wp_object_cache, $wp_actions;
 
 		$wpdb->queries = [];
+
+		/*
+		 * Runtime flushing was introduced in WordPress 6.0 and will flush only the
+		 * in-memory cache for persistent object caches
+		 */
+		if ( function_exists( 'wp_cache_flush_runtime' ) ) {
+			wp_cache_flush_runtime();
+		} else {
+			/*
+			 * In the case where we're not using an external object cache, we need to call flush on the default
+			 * WordPress object cache class to clear the values from the cache property
+			 */
+			if ( ! wp_using_ext_object_cache() ) {
+				wp_cache_flush();
+			}
+		}
 
 		if ( is_object( $wp_object_cache ) ) {
 			$wp_object_cache->group_ops      = [];
@@ -1165,14 +1248,6 @@ class IndexHelper {
 				// No need to catch.
 			}
 
-			/*
-			 * In the case where we're not using an external object cache, we need to call flush on the default
-			 * WordPress object cache class to clear the values from the cache property
-			 */
-			if ( ! wp_using_ext_object_cache() ) {
-				wp_cache_flush();
-			}
-
 			if ( is_callable( $wp_object_cache, '__remoteset' ) ) {
 				call_user_func( [ $wp_object_cache, '__remoteset' ] );
 			}
@@ -1186,6 +1261,14 @@ class IndexHelper {
 		// It's high memory consuming as WP_Query instance holds all query results inside itself
 		// and in theory $wp_filter will not stop growing until Out Of Memory exception occurs.
 		remove_filter( 'get_term_metadata', [ wp_metadata_lazyloader(), 'lazyload_term_meta' ] );
+
+		/**
+		 * Fires after reducing the memory footprint
+		 *
+		 * @since 4.3.0
+		 * @hook ep_stop_the_insanity
+		 */
+		do_action( 'ep_stop_the_insanity' );
 	}
 
 	/**
@@ -1194,6 +1277,7 @@ class IndexHelper {
 	 * @since 4.0.0
 	 */
 	public function clear_index_meta() {
+		$this->index_meta = false;
 		Utils\delete_option( 'ep_index_meta', false );
 	}
 
@@ -1242,9 +1326,10 @@ class IndexHelper {
 	 * Logs the error and clears the sync status, preventing the sync status from being stuck.
 	 *
 	 * @since 4.2.0
-	 * @param array $error Error information retrieved from error_get_last().
+	 * @param array  $error Error information retrieved from error_get_last().
+	 * @param string $context Context of the error.
 	 */
-	protected function on_error_update_and_clean( $error ) {
+	protected function on_error_update_and_clean( $error, $context = 'sync' ) {
 		$this->update_totals_from_current_sync_item();
 
 		$totals = $this->index_meta['totals'];
@@ -1262,13 +1347,82 @@ class IndexHelper {
 		 */
 		do_action( 'ep_after_sync_error', $error );
 
-		$this->output_error(
-			sprintf(
+		switch ( $context ) {
+			case 'mapping':
+				$message = sprintf(
+					/* translators: Error message */
+					esc_html__( 'Mapping failed: %s', 'elasticpress' ),
+					Utils\get_elasticsearch_error_reason( $error['message'] )
+				);
+				$message .= "\n";
+				$message .= esc_html__( 'Mapping has failed, which will cause ElasticPress search results to be incorrect. Please click `Delete all Data and Start a Fresh Sync` to retry mapping.', 'elasticpress' );
+				break;
+			default:
 				/* translators: Error message */
-				esc_html__( 'Index failed: %s', 'elasticpress' ),
-				$error['message']
-			)
-		);
+				$message = sprintf( esc_html__( 'Index failed: %s', 'elasticpress' ), $error['message'] );
+				break;
+		}
+
+		$this->output_error( $message );
+	}
+
+	/**
+	 * Return the default number of documents to be sent to Elasticsearch on each batch.
+	 *
+	 * @since 4.4.0
+	 * @return integer
+	 */
+	public function get_index_default_per_page() : int {
+		/**
+		 * Filter number of items to index per cycle in the dashboard
+		 *
+		 * @since  2.1
+		 * @hook ep_index_default_per_page
+		 * @param  {int} Entries per cycle
+		 * @return  {int} New number of entries
+		 */
+		return (int) apply_filters( 'ep_index_default_per_page', Utils\get_option( 'ep_bulk_setting', 350 ) );
+	}
+
+	/**
+	 * Add a message to the queue
+	 *
+	 * @since 4.7.0
+	 * @param string|array $message_text Message to be outputted
+	 * @param string       $type         Type of message
+	 * @param string       $context      Context of the output
+	 */
+	protected function queue_message( $message_text, string $type, string $context = '' ) {
+		$this->index_meta['messages_queue'][] = [
+			'text'    => $message_text,
+			'type'    => $type,
+			'context' => $context,
+		];
+	}
+
+	/**
+	 * Display messages in the queue.
+	 *
+	 * NOTE: As the dashboard sync exits after every output call (to respond the AJAX request),
+	 * this will just output one message. As the method is called every time the script is called,
+	 * all messages will be displayed but one at a time.
+	 *
+	 * @since 4.7.0
+	 */
+	protected function flush_messages_queue() {
+		if ( ! is_array( $this->index_meta['messages_queue'] ) ) {
+			return;
+		}
+
+		$messages_count = count( $this->index_meta['messages_queue'] );
+		if ( 0 === $messages_count ) {
+			return;
+		}
+
+		for ( $i = 0; $i < $messages_count; $i++ ) {
+			$next_message = array_shift( $this->index_meta['messages_queue'] );
+			$this->output( $next_message['text'], $next_message['type'], $next_message['context'] );
+		}
 	}
 
 	/**

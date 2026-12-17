@@ -8,10 +8,10 @@
 
 namespace ElasticPress\Indexable\User;
 
-use ElasticPress\Indexable as Indexable;
-use ElasticPress\Elasticsearch as Elasticsearch;
-use \WP_User_Query as WP_User_Query;
-use ElasticPress\Utils as Utils;
+use \WP_User_Query;
+use ElasticPress\Elasticsearch;
+use ElasticPress\Indexable;
+use ElasticPress\Utils;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
@@ -57,7 +57,15 @@ class User extends Indexable {
 			'plural'   => esc_html__( 'Users', 'elasticpress' ),
 			'singular' => esc_html__( 'User', 'elasticpress' ),
 		];
+	}
 
+	/**
+	 * Instantiate the indexable SyncManager and QueryIntegration, the main responsibles for the WP integration.
+	 *
+	 * @since 4.5.0
+	 * @return void
+	 */
+	public function setup() {
 		$this->sync_manager      = new SyncManager( $this->slug );
 		$this->query_integration = new QueryIntegration( $this->slug );
 	}
@@ -484,78 +492,8 @@ class User extends Indexable {
 			 */
 			$prepared_search_fields = apply_filters( 'ep_user_search_fields', $prepared_search_fields, $query_vars );
 
-			$query = array(
-				'bool' => array(
-					'should' => array(
-						array(
-							'multi_match' => array(
-								'query'  => $query_vars['search'],
-								'type'   => 'phrase',
-								'fields' => $prepared_search_fields,
-								/**
-								 * Filter boost for user match phrase query
-								 *
-								 * @hook ep_user_match_phrase_boost
-								 * @param  {int} $boost Phrase boost
-								 * @param {array} $prepared_search_fields Search fields
-								 * @param {array} $query_vars Query variables
-								 * @since  3.0
-								 * @return  {int} New phrase boost
-								 */
-								'boost'  => apply_filters( 'ep_user_match_phrase_boost', 4, $prepared_search_fields, $query_vars ),
-							),
-						),
-						array(
-							'multi_match' => array(
-								'query'     => $query_vars['search'],
-								'fields'    => $prepared_search_fields,
-								/**
-								 * Filter boost for user match query
-								 *
-								 * @hook ep_user_match_boost
-								 * @param  {int} $boost Boost
-								 * @param {array} $prepared_search_fields Search fields
-								 * @param {array} $query_vars Query variables
-								 * @since  3.0
-								 * @return  {int} New boost
-								 */
-								'boost'     => apply_filters( 'ep_user_match_boost', 2, $prepared_search_fields, $query_vars ),
-								'fuzziness' => 0,
-								'operator'  => 'and',
-							),
-						),
-						array(
-							'multi_match' => array(
-								'fields'    => $prepared_search_fields,
-								'query'     => $query_vars['search'],
-								/**
-								 * Filter fuzziness for user query
-								 *
-								 * @hook ep_user_fuzziness_arg
-								 * @param  {int} $fuzziness Fuzziness
-								 * @param {array} $prepared_search_fields Search fields
-								 * @param {array} $query_vars Query variables
-								 * @since  3.0
-								 * @return  {int} New fuzziness
-								 */
-								'fuzziness' => apply_filters( 'ep_user_fuzziness_arg', 1, $prepared_search_fields, $query_vars ),
-							),
-						),
-					),
-				),
-			);
-
-			/**
-			 * Filter formatted Elasticsearch user query (only contains query part)
-			 *
-			 * @hook ep_user_formatted_args_query
-			 * @param {array} $query Current query
-			 * @param {array} $query_vars Query variables
-			 * @since  3.0
-			 * @return  {array} New query
-			 */
-			$formatted_args['query'] = apply_filters( 'ep_user_formatted_args_query', $query, $query_vars );
-
+			$search_algorithm        = $this->get_search_algorithm( $query_vars['search'], $prepared_search_fields, $query_vars );
+			$formatted_args['query'] = $search_algorithm->get_query( 'user', $query_vars['search'], $prepared_search_fields, $query_vars );
 		} else {
 			$formatted_args['query']['match_all'] = [
 				'boost' => 1,
@@ -935,6 +873,7 @@ class User extends Indexable {
 			 */
 			$es_version = apply_filters( 'ep_fallback_elasticsearch_version', '2.0' );
 		}
+		$es_version = (string) $es_version;
 
 		$mapping_file = 'initial.php';
 

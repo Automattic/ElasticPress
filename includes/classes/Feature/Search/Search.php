@@ -8,9 +8,10 @@
 
 namespace ElasticPress\Feature\Search;
 
-use ElasticPress\Feature as Feature;
-use ElasticPress\Indexables as Indexables;
-use ElasticPress\Utils as Utils;
+use ElasticPress\Feature;
+use ElasticPress\Features;
+use ElasticPress\Indexables;
+use ElasticPress\Utils;
 
 /**
  * Search feature class
@@ -105,6 +106,9 @@ class Search extends Feature {
 		add_filter( 'ep_highlighting_tag', [ $this, 'get_highlighting_tag' ] );
 		add_action( 'ep_highlighting_pre_add_highlight', [ $this, 'allow_excerpt_html' ] );
 		add_filter( 'ep_skip_query_integration', [ $this, 'skip_query_integration' ], 10, 2 );
+
+		// VIP: "Exclude from search" (upstream 4.4.0) is not hooked on VIP yet: no post meta in REST,
+		// no editor checkbox, no extra meta query on searches. The methods stay for code that calls them.
 	}
 
 
@@ -114,19 +118,13 @@ class Search extends Feature {
 	public function enqueue_scripts() {
 		$settings = $this->get_settings();
 
-		if ( ! $settings ) {
-			$settings = [];
-		}
-
-		$settings = wp_parse_args( $settings, $this->default_settings );
-
 		if ( true !== $settings['highlight_enabled'] ) {
 			return;
 		}
 
 		wp_enqueue_style(
 			'searchterm-highlighting',
-			EP_URL . 'dist/css/highlighting-styles.min.css',
+			EP_URL . 'dist/css/highlighting-styles.css',
 			Utils\get_asset_info( 'highlighting-styles', 'dependencies' ),
 			Utils\get_asset_info( 'highlighting-styles', 'version' )
 		);
@@ -154,12 +152,6 @@ class Search extends Feature {
 
 		// get current config
 		$settings = $this->get_settings();
-
-		if ( ! $settings ) {
-			$settings = [];
-		}
-
-		$settings = wp_parse_args( $settings, $this->default_settings );
 
 		if ( true !== $settings['highlight_enabled'] ) {
 			return $formatted_args;
@@ -231,7 +223,7 @@ class Search extends Feature {
 		$highlight_class = apply_filters( 'ep_highlighting_class', 'ep-highlight' );
 
 		// tags
-		$opening_tag = '<' . $highlight_tag . ' class="' . $highlight_class . '">';
+		$opening_tag = '<' . $highlight_tag . " class='" . $highlight_class . "'>";
 		$closing_tag = '</' . $highlight_tag . '>';
 
 		foreach ( $fields_to_highlight as $field ) {
@@ -239,7 +231,16 @@ class Search extends Feature {
 				'pre_tags'            => [ $opening_tag ],
 				'post_tags'           => [ $closing_tag ],
 				'type'                => 'plain',
-				'number_of_fragments' => 0,
+				/**
+				 * Filter the maximum number of fragments highlighted for a searched field.
+				 *
+				 * @since 4.7.2
+				 * @hook ep_highlight_number_of_fragments
+				 * @param  {int}    $max_fragments Maximum number of fragments for field.
+				 * @param  {string} $field Search field being setup.
+				 * @return {int}    New maximum number of fragments to highlight for the searched field.
+				 */
+				'number_of_fragments' => apply_filters( 'ep_highlight_number_of_fragments', 0, $field ),
 			];
 		}
 
@@ -258,12 +259,6 @@ class Search extends Feature {
 		}
 
 		$settings = $this->get_settings();
-
-		if ( ! $settings ) {
-			$settings = [];
-		}
-
-		$settings = wp_parse_args( $settings, $this->default_settings );
 
 		if ( ! empty( $settings['highlight_excerpt'] ) && true === $settings['highlight_excerpt'] ) {
 			remove_filter( 'get_the_excerpt', 'wp_trim_excerpt' );
@@ -284,12 +279,6 @@ class Search extends Feature {
 	public function ep_highlight_excerpt( $text, $post ) {
 
 		$settings = $this->get_settings();
-
-		if ( ! $settings ) {
-			$settings = [];
-		}
-
-		$settings = wp_parse_args( $settings, $this->default_settings );
 
 		// reproduces wp_trim_excerpt filter, preserving the excerpt_more and excerpt_length filters
 		if ( '' === $text ) {
@@ -422,19 +411,26 @@ class Search extends Feature {
 	/**
 	 * Returns true/false if decaying is/isn't enabled
 	 *
+	 * @param array $args WP_Query args
+	 *
 	 * @return bool
 	 */
-	public function is_decaying_enabled() {
+	public function is_decaying_enabled( $args = [] ) {
 		$settings = $this->get_settings();
 
-		$settings = wp_parse_args(
-			$settings,
-			[
-				'decaying_enabled' => true,
-			]
-		);
+		$is_decaying_enabled = (bool) $settings['decaying_enabled'];
 
-		return (bool) $settings['decaying_enabled'];
+		/**
+		 * Filter to modify decaying
+		 *
+		 * @hook ep_is_decaying_enabled
+		 * @since 4.6.0
+		 * @param {bool}  $is_decaying_enabled Whether decay by date is enabled or not
+		 * @param {array} $settings            Settings
+		 * @param {array} $args                WP_Query args
+		 * @return {bool} Decaying
+		 */
+		return apply_filters( 'ep_is_decaying_enabled', $is_decaying_enabled, $settings, $args );
 	}
 
 	/**
@@ -446,98 +442,114 @@ class Search extends Feature {
 	 * @return array
 	 */
 	public function weight_recent( $formatted_args, $args ) {
-		if ( ! empty( $args['s'] ) ) {
-			if ( $this->is_decaying_enabled() ) {
-				/**
-				 * Filter search date weighting scale
-				 *
-				 * @hook epwr_decay_function
-				 * @param  {string} $decay_function Current decay function
-				 * @param  {array} $formatted_args Formatted Elasticsearch arguments
-				 * @param  {array} $args WP_Query arguments
-				 * @return  {string} New decay function
-				 */
-				$decay_function = apply_filters( 'epwr_decay_function', 'exp', $formatted_args, $args );
-				$date_score     = array(
-					'function_score' => array(
-						'query'      => $formatted_args['query'],
-						'functions'  => array(
-							array(
-								$decay_function => array(
-									'post_date_gmt' => array(
-										/**
-										 * Filter search date weighting scale
-										 *
-										 * @hook epwr_scale
-										 * @param  {string} $scale Current scale
-										 * @param  {array} $formatted_args Formatted Elasticsearch arguments
-										 * @param  {array} $args WP_Query arguments
-										 * @return  {string} New scale
-										 */
-										'scale'  => apply_filters( 'epwr_scale', '14d', $formatted_args, $args ),
-										/**
-										 * Filter search date weighting decay
-										 *
-										 * @hook epwr_decay
-										 * @param  {float} $decay Current decay
-										 * @param  {array} $formatted_args Formatted Elasticsearch arguments
-										 * @param  {array} $args WP_Query arguments
-										 * @return  {float} New decay
-										 */
-										'decay'  => apply_filters( 'epwr_decay', 0.25, $formatted_args, $args ),
-										/**
-										 * Filter search date weighting offset
-										 *
-										 * @hook epwr_offset
-										 * @param  {string} $offset Current offset
-										 * @param  {array} $formatted_args Formatted Elasticsearch arguments
-										 * @param  {array} $args WP_Query arguments
-										 * @return  {string} New offset
-										 */
-										'offset' => apply_filters( 'epwr_offset', '7d', $formatted_args, $args ),
-									),
-								),
-							),
-							array(
+		if ( empty( $args['s'] ) ) {
+			return $formatted_args;
+		}
+
+		if ( ! $this->is_decaying_enabled( $args ) ) {
+			return $formatted_args;
+		}
+
+		/**
+		 * Filter search date weighting scale
+		 *
+		 * @hook epwr_decay_function
+		 * @param  {string} $decay_function Current decay function
+		 * @param  {array} $formatted_args Formatted Elasticsearch arguments
+		 * @param  {array} $args WP_Query arguments
+		 * @return  {string} New decay function
+		 */
+		$decay_function = apply_filters( 'epwr_decay_function', 'exp', $formatted_args, $args );
+
+		/**
+		 * Filter search date weighting field
+		 *
+		 * @hook epwr_decay_field
+		 * @param  {string} $field Current decay field
+		 * @param  {array} $formatted_args Formatted Elasticsearch arguments
+		 * @param  {array} $args WP_Query arguments
+		 * @return  {string} New decay field
+		 * @since 4.3.0
+		 */
+		$field      = apply_filters( 'epwr_decay_field', 'post_date_gmt', $formatted_args, $args );
+		$date_score = array(
+			'function_score' => array(
+				'query'      => $formatted_args['query'],
+				'functions'  => array(
+					array(
+						$decay_function => array(
+							$field => array(
 								/**
-								 * Filter search date weight
+								 * Filter search date weighting scale
 								 *
-								 * @since 3.5.6
-								 * @hook epwr_weight
-								 * @param  {float} $weight Current weight
+								 * @hook epwr_scale
+								 * @param  {string} $scale Current scale
 								 * @param  {array} $formatted_args Formatted Elasticsearch arguments
 								 * @param  {array} $args WP_Query arguments
-								 * @return  {float} New weight
+								 * @return  {string} New scale
 								 */
-								'weight' => apply_filters( 'epwr_weight', 0.001, $formatted_args, $args ),
+								'scale'  => apply_filters( 'epwr_scale', '14d', $formatted_args, $args ),
+								/**
+								 * Filter search date weighting decay
+								 *
+								 * @hook epwr_decay
+								 * @param  {float} $decay Current decay
+								 * @param  {array} $formatted_args Formatted Elasticsearch arguments
+								 * @param  {array} $args WP_Query arguments
+								 * @return  {float} New decay
+								 */
+								'decay'  => apply_filters( 'epwr_decay', 0.25, $formatted_args, $args ),
+								/**
+								 * Filter search date weighting offset
+								 *
+								 * @hook epwr_offset
+								 * @param  {string} $offset Current offset
+								 * @param  {array} $formatted_args Formatted Elasticsearch arguments
+								 * @param  {array} $args WP_Query arguments
+								 * @return  {string} New offset
+								 */
+								'offset' => apply_filters( 'epwr_offset', '7d', $formatted_args, $args ),
 							),
 						),
-						/**
-						 * Filter search date weighting score mode
-						 *
-						 * @hook epwr_score_mode
-						 * @param  {string} $score_mode Current score mode
-						 * @param  {array} $formatted_args Formatted Elasticsearch arguments
-						 * @param  {array} $args WP_Query arguments
-						 * @return  {string} New score mode
-						 */
-						'score_mode' => apply_filters( 'epwr_score_mode', 'sum', $formatted_args, $args ),
-						/**
-						 * Filter search date weighting boost mode
-						 *
-						 * @hook epwr_boost_mode
-						 * @param  {string} $boost_mode Current boost mode
-						 * @param  {array} $formatted_args Formatted Elasticsearch arguments
-						 * @param  {array} $args WP_Query arguments
-						 * @return  {string} New boost mode
-						 */
-						'boost_mode' => apply_filters( 'epwr_boost_mode', 'multiply', $formatted_args, $args ),
 					),
-				);
+					array(
+						/**
+						 * Filter search date weight
+						 *
+						 * @since 3.5.6
+						 * @hook epwr_weight
+						 * @param  {float} $weight Current weight
+						 * @param  {array} $formatted_args Formatted Elasticsearch arguments
+						 * @param  {array} $args WP_Query arguments
+						 * @return  {float} New weight
+						 */
+						'weight' => apply_filters( 'epwr_weight', 0.001, $formatted_args, $args ),
+					),
+				),
+				/**
+				 * Filter search date weighting score mode
+				 *
+				 * @hook epwr_score_mode
+				 * @param  {string} $score_mode Current score mode
+				 * @param  {array} $formatted_args Formatted Elasticsearch arguments
+				 * @param  {array} $args WP_Query arguments
+				 * @return  {string} New score mode
+				 */
+				'score_mode' => apply_filters( 'epwr_score_mode', 'sum', $formatted_args, $args ),
+				/**
+				 * Filter search date weighting boost mode
+				 *
+				 * @hook epwr_boost_mode
+				 * @param  {string} $boost_mode Current boost mode
+				 * @param  {array} $formatted_args Formatted Elasticsearch arguments
+				 * @param  {array} $args WP_Query arguments
+				 * @return  {string} New boost mode
+				 */
+				'boost_mode' => apply_filters( 'epwr_boost_mode', 'multiply', $formatted_args, $args ),
+			),
+		);
 
-				$formatted_args['query'] = $date_score;
-			}
-		}
+		$formatted_args['query'] = $date_score;
 
 		return $formatted_args;
 	}
@@ -577,17 +589,6 @@ class Search extends Feature {
 
 		if ( method_exists( $query, 'is_search' ) && $query->is_search() && ! empty( $query->query_vars['s'] ) ) {
 			$enabled = true;
-
-			/**
-			 * WordPress have to be version 4.6 or newer to have "fields" support
-			 * since it requires the "posts_pre_query" filter.
-			 *
-			 * @see WP_Query::get_posts
-			 */
-			$fields = $query->get( 'fields' );
-			if ( ! version_compare( get_bloginfo( 'version' ), '4.6', '>=' ) && ! empty( $fields ) ) {
-				$enabled = false;
-			}
 		}
 
 		/**
@@ -609,19 +610,22 @@ class Search extends Feature {
 	 */
 	public function output_feature_box_settings() {
 		$settings = $this->get_settings();
-
-		if ( ! $settings ) {
-			$settings = [];
-		}
-
-		$settings = wp_parse_args( $settings, $this->default_settings );
-
 		?>
 		<div class="field">
 			<div class="field-name status"><?php esc_html_e( 'Weight results by date', 'elasticpress' ); ?></div>
 			<div class="input-wrap">
 				<label><input name="settings[decaying_enabled]" type="radio" <?php checked( (bool) $settings['decaying_enabled'] ); ?> value="1"><?php esc_html_e( 'Enabled', 'elasticpress' ); ?></label><br>
-				<label><input name="settings[decaying_enabled]" type="radio" <?php checked( ! (bool) $settings['decaying_enabled'] ); ?> value="0"><?php esc_html_e( 'Disabled', 'elasticpress' ); ?></label>
+				<label><input name="settings[decaying_enabled]" type="radio" <?php checked( ! (bool) $settings['decaying_enabled'] ); ?> value="0"><?php esc_html_e( 'Disabled', 'elasticpress' ); ?></label><br>
+				<?php
+				/**
+				 * Fires after the default Weight results by date settings
+				 *
+				 * @since  4.6.0
+				 * @hook ep_weight_settings_after_search
+				 * @param  {array} $settings settings array
+				 */
+				do_action( 'ep_weight_settings_after_search', $settings );
+				?>
 			</div>
 		</div>
 		<div class="field">
@@ -661,6 +665,129 @@ class Search extends Feature {
 		<?php endif; ?>
 
 		<?php
+	}
+
+	/**
+	 * Registers post meta for exclude from search feature.
+	 */
+	public function register_meta() {
+		register_post_meta(
+			'',
+			'ep_exclude_from_search',
+			[
+				'show_in_rest' => true,
+				'single'       => true,
+				'type'         => 'boolean',
+			]
+		);
+	}
+
+	/**
+	 * Enqueue block editor assets.
+	 */
+	public function enqueue_block_editor_assets() {
+		global $post;
+
+		if ( ! $post instanceof \WP_Post ) {
+			return;
+		}
+
+		wp_enqueue_script(
+			'ep-search-editor',
+			EP_URL . '/dist/js/search-editor-script.js',
+			Utils\get_asset_info( 'search-editor-script', 'dependencies' ),
+			Utils\get_asset_info( 'search-editor-script', 'version' ),
+			true
+		);
+	}
+
+	/**
+	 * Exclude posts based on ep_exclude_from_search post meta.
+	 *
+	 * @param array    $filters Filters to be applied to the query
+	 * @param array    $args WP Query args
+	 * @param WP_Query $query WP Query object
+	 */
+	public function exclude_posts_from_search( $filters, $args, $query ) {
+		$bypass_exclusion_from_search = is_admin() || ! $query->is_search();
+		/**
+		 * Filter whether the exclusion from the "exclude from search" checkbox should be applied
+		 *
+		 * @since 4.4.0
+		 * @hook ep_bypass_exclusion_from_search
+		 * @param  {bool}     $bypass_exclusion_from_search  True means all posts will be returned
+		 * @param  {WP_Query} $query                         WP Query
+		 * @return {bool} New $bypass_exclusion_from_search value
+		 */
+		if ( apply_filters( 'ep_bypass_exclusion_from_search', $bypass_exclusion_from_search, $query ) ) {
+			return $filters;
+		}
+
+		$filters[] = [
+			'bool' => [
+				'must_not' => [
+					[
+						'terms' => [
+							'meta.ep_exclude_from_search.raw' => [ '1' ],
+						],
+					],
+				],
+			],
+		];
+
+		return $filters;
+	}
+
+	/**
+	 * Outputs the checkbox to exclude a post from search.
+	 *
+	 * @param WP_POST $post Post object.
+	 */
+	public function output_exclude_from_search_setting( $post ) {
+		$searchable_post_types = $this->get_searchable_post_types();
+		if ( ! in_array( $post->post_type, $searchable_post_types, true ) ) {
+			return;
+		}
+		?>
+		<div class="misc-pub-section">
+			<input id="ep_exclude_from_search" name="ep_exclude_from_search" type="checkbox" value="1" <?php checked( get_post_meta( get_the_ID(), 'ep_exclude_from_search', true ) ); ?>>
+			<label for="ep_exclude_from_search"><?php esc_html_e( 'Exclude from search results', 'elasticpress' ); ?></label>
+			<p class="howto">
+				<?php if ( 'attachment' === $post->post_type ) : ?>
+					<?php esc_html_e( 'Excludes this media from the results of your site\'s search form while ElasticPress is active.', 'elasticpress' ); ?>
+				<?php else : ?>
+					<?php esc_html_e( 'Excludes this post from the results of your site\'s search form while ElasticPress is active.', 'elasticpress' ); ?>
+				<?php endif; ?>
+			</p>
+			<?php wp_nonce_field( 'save-exclude-from-search', 'ep-exclude-from-search-nonce' ); ?>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Saves exclude from search meta.
+	 *
+	 * @param int $post_id The post ID.
+	 */
+	public function save_exclude_from_search_meta( $post_id ) {
+		if ( defined( 'DOING_AUTOSAVE' ) && DOING_AUTOSAVE ) {
+			return;
+		}
+
+		if ( ! isset( $_POST['ep-exclude-from-search-nonce'] ) || ! wp_verify_nonce( sanitize_key( $_POST['ep-exclude-from-search-nonce'] ), 'save-exclude-from-search' ) ) {
+			return;
+		}
+
+		if ( ! current_user_can( 'edit_post', $post_id ) ) {
+			return;
+		}
+
+		if ( isset( $_POST['ep_exclude_from_search'] ) ) {
+			update_post_meta( $post_id, 'ep_exclude_from_search', true );
+		} else {
+			delete_post_meta( $post_id, 'ep_exclude_from_search' );
+		}
+
 	}
 
 	/**

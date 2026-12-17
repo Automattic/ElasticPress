@@ -46,6 +46,7 @@ return array(
 		'index.max_result_window'          => apply_filters( 'ep_max_result_window', 1000000 ),
 		'analysis'                         => array(
 			'analyzer'   => array(
+				// VIP: No ep_stop filter (added upstream in 4.3.0), so the mapping stays as it was
 				'default'          => array(
 					'tokenizer'   => 'standard',
 					/**

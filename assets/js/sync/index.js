@@ -6,7 +6,15 @@ import { v4 as uuid } from 'uuid';
 /**
  * WordPress dependencies.
  */
-import { render, useCallback, useEffect, useRef, useState, WPElement } from '@wordpress/element';
+import {
+	createRoot,
+	render,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+	WPElement,
+} from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 
 /**
@@ -43,6 +51,7 @@ const App = () => {
 	const [state, setState] = useState({
 		isComplete: false,
 		isDeleting: false,
+		isFailed: false,
 		isSyncing: false,
 		itemsProcessed: 0,
 		itemsTotal: 100,
@@ -87,6 +96,19 @@ const App = () => {
 		[],
 	);
 
+	const stopSync = useCallback(
+		/**
+		 * Stop syncing.
+		 *
+		 * @returns {void}
+		 */
+		() => {
+			updateState({ isPaused: false, isSyncing: false });
+			cancelIndex();
+		},
+		[cancelIndex],
+	);
+
 	const syncCompleted = useCallback(
 		/**
 		 * Set sync state to completed, with success based on the number of
@@ -103,6 +125,11 @@ const App = () => {
 				lastSyncDateTime: indexTotals.end_date_time,
 				lastSyncFailed: indexTotals.failed > 0,
 			});
+
+			/**
+			 * Hide the "just need to sync" notice, if it's present.
+			 */
+			document.querySelector('[data-ep-notice="no_sync"]')?.remove();
 		},
 		[],
 	);
@@ -111,27 +138,36 @@ const App = () => {
 		/**
 		 * Handle an error in the sync request.
 		 *
-		 * @param {Error} error Request error.
+		 * @param {object|Error} response Request response.
 		 * @returns {void}
 		 */
-		(error) => {
+		(response) => {
 			/**
 			 * Any running requests are cancelled when a new request is made.
 			 * We can handle this silently.
 			 */
-			if (error.name === 'AbortError') {
+			if (response.name === 'AbortError') {
 				return;
 			}
 
 			/**
-			 * Log any messages.
+			 * Log any error messages.
 			 */
-			if (error.message) {
-				logMessage(error.message, 'error');
+			if (response.message) {
+				logMessage(response.message, 'error');
 			}
 
+			/**
+			 * Log a final message and update the sync state.
+			 */
 			logMessage(__('Sync failed', 'elasticpress'), 'error');
-			updateState({ isSyncing: false });
+
+			updateState({
+				isFailed: true,
+				isSyncing: false,
+				lastSyncDateTime: stateRef.current.syncStartDateTime,
+				lastSyncFailed: true,
+			});
 		},
 		[logMessage],
 	);
@@ -175,10 +211,16 @@ const App = () => {
 		 * @returns {void}
 		 */
 		(indexMeta) => {
+			const isInitialSync = stateRef.current.lastSyncDateTime === null;
+
+			/**
+			 * We should not appear to be deleting if this is the first sync.
+			 */
+			const isDeleting = isInitialSync ? false : indexMeta.put_mapping;
+
 			updateState({
 				isCli: indexMeta.method === 'cli',
-				isComplete: false,
-				isDeleting: indexMeta.put_mapping,
+				isDeleting,
 				isSyncing: true,
 				itemsProcessed: getItemsProcessedFromIndexMeta(indexMeta),
 				itemsTotal: getItemsTotalFromIndexMeta(indexMeta),
@@ -208,6 +250,14 @@ const App = () => {
 				 * Don't continue if syncing has been stopped.
 				 */
 				if (!isSyncing) {
+					return;
+				}
+
+				/**
+				 * Stop sync if there is an error.
+				 */
+				if (status === 'error') {
+					syncFailed(response.data);
 					return;
 				}
 
@@ -253,7 +303,7 @@ const App = () => {
 				resolve(indexMeta.method);
 			});
 		},
-		[syncCompleted, syncInProgress, syncInterrupted, logMessage],
+		[syncCompleted, syncFailed, syncInProgress, syncInterrupted, logMessage],
 	);
 
 	const doIndexStatus = useCallback(
@@ -273,13 +323,13 @@ const App = () => {
 
 	const doIndex = useCallback(
 		/**
-		 * Start or continues a sync.
+		 * Start or continue a sync.
 		 *
-		 * @param {boolean} isDeleting Whether to delete and sync.
+		 * @param {boolean} putMapping Whether to send mapping.
 		 * @returns {void}
 		 */
-		(isDeleting) => {
-			index(isDeleting)
+		(putMapping) => {
+			index(putMapping)
 				.then(updateSyncState)
 				.then(
 					/**
@@ -292,7 +342,7 @@ const App = () => {
 						if (method === 'cli') {
 							doIndexStatus();
 						} else {
-							doIndex(isDeleting);
+							doIndex(putMapping);
 						}
 					},
 				)
@@ -308,22 +358,9 @@ const App = () => {
 		 * @returns {void}
 		 */
 		() => {
-			updateState({ isComplete: false, isPaused: true, isSyncing: true });
+			updateState({ isPaused: true, isSyncing: true });
 		},
 		[],
-	);
-
-	const stopSync = useCallback(
-		/**
-		 * Stop syncing.
-		 *
-		 * @returns {void}
-		 */
-		() => {
-			updateState({ isComplete: false, isPaused: false, isSyncing: false });
-			cancelIndex();
-		},
-		[cancelIndex],
 	);
 
 	const resumeSync = useCallback(
@@ -333,23 +370,53 @@ const App = () => {
 		 * @returns {void}
 		 */
 		() => {
-			updateState({ isComplete: false, isPaused: false, isSyncing: true });
-			doIndex(stateRef.current.isDeleting);
+			const { isDeleting, lastSyncDateTime } = stateRef.current;
+			const isInitialSync = lastSyncDateTime === null;
+
+			/**
+			 * Send mapping if we are deleting and syncing or if this is the
+			 * first sync.
+			 */
+			const putMapping = isInitialSync || isDeleting;
+
+			updateState({ isPaused: false, isSyncing: true });
+			doIndex(putMapping);
 		},
 		[doIndex],
 	);
 
 	const startSync = useCallback(
 		/**
-		 * Stop syncing.
+		 * Start syncing.
 		 *
-		 * @param {boolean} isDeleting Whether to delete and sync.
+		 * @param {boolean} deleteAndSync Whether to delete and sync.
 		 * @returns {void}
 		 */
-		(isDeleting) => {
-			updateState({ isComplete: false, isDeleting, isPaused: false, isSyncing: true });
+		(deleteAndSync) => {
+			const { lastSyncDateTime } = stateRef.current;
+			const isInitialSync = lastSyncDateTime === null;
+
+			/**
+			 * We should not appear to be deleting if this is the first sync.
+			 */
+			const isDeleting = isInitialSync ? false : deleteAndSync;
+
+			/**
+			 * Send mapping if we are deleting and syncing or if this is the
+			 * first sync.
+			 */
+			const putMapping = isInitialSync || deleteAndSync;
+
+			updateState({
+				isComplete: false,
+				isFailed: false,
+				isDeleting,
+				isPaused: false,
+				isSyncing: true,
+			});
+
 			updateState({ itemsProcessed: 0, syncStartDateTime: Date.now() });
-			doIndex(isDeleting);
+			doIndex(putMapping);
 		},
 		[doIndex],
 	);
@@ -455,6 +522,7 @@ const App = () => {
 	 */
 	return (
 		<SyncPage
+			isEpio={isEpio}
 			log={log}
 			onDelete={onDelete}
 			onPause={onPause}
@@ -466,4 +534,10 @@ const App = () => {
 	);
 };
 
-render(<App />, document.getElementById('ep-sync'));
+if (typeof createRoot === 'function') {
+	const root = createRoot(document.getElementById('ep-sync'));
+
+	root.render(<App />);
+} else {
+	render(<App />, document.getElementById('ep-sync'));
+}

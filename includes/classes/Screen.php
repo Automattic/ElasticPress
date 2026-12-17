@@ -43,7 +43,9 @@ class Screen {
 	public function setup() {
 		add_action( 'admin_init', [ $this, 'determine_screen' ] );
 
-		$this->sync_screen = new Screen\Sync();
+		$this->sync_screen        = new Screen\Sync();
+		// VIP: Removed the Site Health info (upstream 4.3.0) and the Status Report screen (upstream 4.5.0)
+
 		$this->sync_screen->setup();
 	}
 
@@ -86,6 +88,7 @@ class Screen {
 					$this->screen = 'sync';
 				}
 			}
+			// VIP: Removed the Status Report screen (upstream 4.5.0)
 		}
 		// phpcs:enable WordPress.Security.NonceVerification
 	}
@@ -114,6 +117,7 @@ class Screen {
 			case 'sync':
 				require_once __DIR__ . '/../partials/sync-page.php';
 				break;
+			// VIP: Removed the Status Report screen (upstream 4.5.0)
 		}
 	}
 

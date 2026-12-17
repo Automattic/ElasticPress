@@ -8,7 +8,7 @@
 
 namespace ElasticPress;
 
-use ElasticPress\Utils as Utils;
+use ElasticPress\Utils;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
@@ -46,6 +46,9 @@ class Upgrades {
 			'3.5.3' => [ 'upgrade_3_5_3', 'init' ],
 			'3.6.6' => [ 'upgrade_3_6_6', 'init' ],
 			'4.2.2' => [ 'upgrade_4_2_2', 'init' ],
+			'4.4.0' => [ 'upgrade_4_4_0', 'init' ],
+			'4.5.0' => [ 'upgrade_4_5_0', 'init' ],
+			'4.7.0' => [ 'upgrade_4_7_0', 'init' ],
 		];
 
 		array_walk( $routines, [ $this, 'run_upgrade_routine' ] );
@@ -179,6 +182,67 @@ class Upgrades {
 		} else {
 			delete_transient( 'ep_es_info' );
 		}
+	}
+
+	/**
+	 * Upgrade routine of v4.4.0.
+	 *
+	 * Delete the ep_prefix option, as that is now obtained via ep_credentials
+	 *
+	 * @see https://github.com/10up/ElasticPress/issues/2739
+	 */
+	public function upgrade_4_4_0() {
+		Utils\delete_option( 'ep_prefix' );
+	}
+
+	/**
+	 * Upgrade routine of v4.5.0.
+	 *
+	 * Add the ElasticPress capability to admins
+	 *
+	 * @see https://github.com/10up/ElasticPress/pull/3313
+	 */
+	public function upgrade_4_5_0() {
+		setup_roles();
+	}
+
+	/**
+	 * Upgrade routine of v4.7.0.
+	 *
+	 * Remove old total_fields_limit transients
+	 * Remove cached autosuggest requests
+	 *
+	 * @see https://github.com/10up/ElasticPress/pull/3552
+	 */
+	public function upgrade_4_7_0() {
+		global $wpdb;
+
+		if ( is_multisite() ) {
+			$sites = \get_sites( [ 'number' => 0 ] );
+			foreach ( $sites as $site ) {
+				$blog_option = get_blog_option( $site->blog_id, 'ep_indexable' );
+				if ( $blog_option ) {
+					update_site_meta( $site->blog_id, 'ep_indexable', $blog_option );
+				}
+			}
+		}
+
+		$transients = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			"SELECT option_name
+			FROM {$wpdb->prefix}options
+			WHERE option_name LIKE '_transient_ep_total_fields_limit_%'"
+		);
+
+		foreach ( $transients as $transient ) {
+			$transient_name = str_replace( '_transient_', '', $transient );
+			delete_site_transient( $transient_name );
+			delete_transient( $transient_name );
+		}
+
+		if ( function_exists( 'wp_cache_supports' ) && wp_cache_supports( 'flush_group' ) ) {
+			wp_cache_flush_group( 'ep_autosuggest' );
+		}
+		delete_transient( 'ep_autosuggest_query_request_cache' );
 	}
 
 	/**

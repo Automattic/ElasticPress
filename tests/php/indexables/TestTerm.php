@@ -107,8 +107,6 @@ class TestTerm extends BaseTestCase {
 
 		$this->deleteAllTerms();
 
-		// Make sure no one attached to this.
-		remove_filter( 'ep_sync_terms_allow_hierarchy', array( $this, 'ep_allow_multiple_level_terms_sync' ), 100 );
 		$this->fired_actions = array();
 	}
 
@@ -1497,8 +1495,6 @@ class TestTerm extends BaseTestCase {
 
 		$prepared_meta = $term->prepare_meta( $term_id );
 
-		remove_filter( 'ep_prepare_term_meta_allowed_protected_keys', $callback );
-
 		$this->assertSame( '123', $prepared_meta['_custom_protected_key'][0] );
 	}
 
@@ -1679,7 +1675,6 @@ class TestTerm extends BaseTestCase {
 			remove_filter( 'ep_term_mapping_file', $assert_callback );
 		}
 
-		remove_filter( 'ep_elasticsearch_version', '__return_false' );
 	}
 
 	/**
@@ -1806,5 +1801,60 @@ class TestTerm extends BaseTestCase {
 		$terms = get_terms( $args );
 		$this->assertTrue( $terms[0]->elasticsearch );
 		$this->assertEquals( 2, count( $terms ) );
+	}
+
+	/**
+	 * Test term query for non-public taxonomies.
+	 *
+	 * @return void
+	 */
+	public function testQueryForNonPublicTaxonomies() {
+		register_taxonomy(
+			'wptests_tax',
+			'post',
+			array(
+				'public' => false,
+			)
+		);
+
+		$this->ep_factory->term->create_many( '2', array( 'taxonomy' => 'wptests_tax' ) );
+		ElasticPress\Elasticsearch::factory()->refresh_indices();
+
+		$term_query = new \WP_Term_Query(
+			[
+				'taxonomy'     => 'wptests_tax',
+				'ep_integrate' => true,
+				'hide_empty'   => false,
+			]
+		);
+
+		$properties = get_object_vars( $term_query );
+		$this->assertArrayNotHasKey( 'elasticsearch_success', $properties );
+		$this->assertEquals( 2, count( $term_query->terms ) );
+
+		$this->ep_factory->term->create_many( '2', array( 'taxonomy' => 'post_tag' ) );
+		ElasticPress\Elasticsearch::factory()->refresh_indices();
+
+		$term_query = new \WP_Term_Query(
+			[
+				'taxonomy'     => array( 'wptests_tax', 'post_tag' ),
+				'ep_integrate' => true,
+				'hide_empty'   => false,
+			]
+		);
+
+		$properties = get_object_vars( $term_query );
+		$this->assertArrayNotHasKey( 'elasticsearch_success', $properties );
+		$this->assertEquals( 4, count( $term_query->terms ) );
+	}
+
+	/**
+	 * Test if the mapping applies the ep_stop filter correctly
+	 *
+	 * @since 4.7.0
+	 * @group term
+	 */
+	public function test_mapping_ep_stop_filter() {
+		// VIP: Remove test
 	}
 }

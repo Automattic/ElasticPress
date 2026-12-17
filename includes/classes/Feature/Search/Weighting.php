@@ -8,7 +8,9 @@
 namespace ElasticPress\Feature\Search;
 
 use ElasticPress\Features;
-use ElasticPress\Utils as Utils;
+use ElasticPress\Feature;
+use ElasticPress\Indexable\Post\Post;
+use ElasticPress\Utils;
 
 /**
  * Controls search weighting and search fields dashboard
@@ -198,7 +200,7 @@ class Weighting {
 			'elasticpress',
 			esc_html__( 'Search Fields & Weighting', 'elasticpress' ), // VIP: Rename page title
 			esc_html__( 'Search Fields & Weighting', 'elasticpress' ),
-			'manage_options',
+			Utils\get_capability(),
 			'elasticpress-weighting',
 			[ $this, 'render_settings_page' ]
 		);
@@ -219,8 +221,8 @@ class Weighting {
 				<input type="hidden" name="action" value="ep-weighting">
 				<?php wp_nonce_field( 'save-weighting', 'ep-weighting-nonce' ); ?>
 				<?php
-				if ( isset( $_GET['settings-updated'] ) ) : // phpcs:ignore WordPress.Security.NonceVerification, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
-					if ( $_GET['settings-updated'] ) : // phpcs:ignore WordPress.Security.NonceVerification, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+				if ( isset( $_GET['settings-updated'] ) ) : // phpcs:ignore WordPress.Security.NonceVerification, WordPress.Security.ValidatedSanitizedInput
+					if ( sanitize_key( $_GET['settings-updated'] ) ) : // phpcs:ignore WordPress.Security.NonceVerification
 						?>
 						<div class="notice notice-success is-dismissible">
 							<p><?php esc_html_e( 'Changes Saved!', 'elasticpress' ); ?></p>
@@ -334,12 +336,11 @@ class Weighting {
 	 * Handles processing the new weighting values and saving them to the elasticpress.io service
 	 */
 	public function handle_save() {
-		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		if ( ! isset( $_POST['ep-weighting-nonce'] ) || ! wp_verify_nonce( $_POST['ep-weighting-nonce'], 'save-weighting' ) ) {
+		if ( ! isset( $_POST['ep-weighting-nonce'] ) || ! wp_verify_nonce( sanitize_key( $_POST['ep-weighting-nonce'] ), 'save-weighting' ) ) {
 			return;
 		}
 
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! current_user_can( Utils\get_capability() ) ) {
 			return;
 		}
 
@@ -519,16 +520,6 @@ class Weighting {
 	 * @return boolean true/false depending on any fields enabled == true
 	 */
 	public function post_type_has_fields( $post_type, $args = [] ) {
-		// define keys which are irrelevant for this consideration
-
-		/**
-		 * Filter fields considered in weighting
-		 *
-		 * @hook ep_weighting_ignore_fields_in_consideration
-		 * @param  {array} $fields Current fields
-		 * @return  {array} New fields
-		 */
-		$ignore_keys   = apply_filters( 'ep_weighting_ignore_fields_in_consideration', [ 'terms.ep_custom_result.name' => true ] );
 		$weight_config = $this->get_weighting_configuration();
 
 		/**
@@ -547,7 +538,17 @@ class Weighting {
 			$weights = $weight_config[ $post_type ];
 		}
 
-		$fields = array_diff_key( $weights, $ignore_keys );
+		/**
+		 * Filter fields considered in weighting
+		 *
+		 * Define keys which are irrelevant for this consideration, like `terms.ep_custom_result.name`.
+		 *
+		 * @hook ep_weighting_ignore_fields_in_consideration
+		 * @param  {array} $fields Current fields
+		 * @return  {array} New fields
+		 */
+		$ignore_keys = apply_filters( 'ep_weighting_ignore_fields_in_consideration', [ 'terms.ep_custom_result.name' => true ] );
+		$fields      = array_diff_key( $weights, $ignore_keys );
 
 		$found_enabled = false;
 		foreach ( $fields as $field ) {

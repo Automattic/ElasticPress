@@ -1,149 +1,47 @@
 <?php
 /**
- * Facets block
+ * Abstract Facet Block class.
  *
- * @since 4.2.0
+ * @since 4.7.0
  * @package elasticpress
  */
 
 namespace ElasticPress\Feature\Facets;
 
-use ElasticPress\Features;
-
-if ( ! defined( 'ABSPATH' ) ) {
-	exit; // Exit if accessed directly.
-}
-
 /**
- * Facets block class
+ * Abstract Facet Block class.
  */
-class Block {
+abstract class Block {
 	/**
-	 * The renderer instance.
+	 * Whether the current request is a facet block preview requested by the block editor.
 	 *
-	 * @var Renderer
+	 * @since 5.3.7
+	 * @var bool
 	 */
-	public $renderer;
+	protected static $is_editor_preview_request = false;
 
 	/**
-	 * Hook block funcionality.
+	 * Setup hooks and filters for facet block.
 	 */
-	public function setup() {
-		add_action( 'init', [ $this, 'register_block' ] );
-		add_action( 'rest_api_init', [ $this, 'setup_endpoints' ] );
-
-		$this->renderer = new Renderer();
-	}
+	abstract public function setup();
 
 	/**
-	 * Setup REST endpoints for the feature.
+	 * Register facet block.
 	 */
-	public function setup_endpoints() {
-		register_rest_route(
-			'elasticpress/v1',
-			'facets/taxonomies',
-			[
-				'methods'             => 'GET',
-				'permission_callback' => [ $this, 'check_facets_taxonomies_rest_permission' ],
-				'callback'            => [ $this, 'get_rest_facetable_taxonomies' ],
-			]
-		);
-		register_rest_route(
-			'elasticpress/v1',
-			'facets/block-preview',
-			[
-				'methods'             => 'GET',
-				'permission_callback' => [ $this, 'check_facets_taxonomies_rest_permission' ],
-				'callback'            => [ $this, 'render_block_preview' ],
-				'args'                => [
-					'facet'   => [
-						'sanitize_callback' => 'sanitize_text_field',
-					],
-					'orderby' => [
-						'sanitize_callback' => 'sanitize_text_field',
-					],
-					'order'   => [
-						'sanitize_callback' => 'sanitize_text_field',
-					],
-				],
-
-			]
-		);
-	}
+	abstract public function register_block();
 
 	/**
-	 * Check permissions of the /facets/taxonomies REST endpoint.
-	 *
-	 * @return WP_Error|true
+	 * Setup REST endpoints for facet feature.
 	 */
-	public function check_facets_taxonomies_rest_permission() {
-		if ( ! is_user_logged_in() ) {
-			return new \WP_Error( 'ep_rest_forbidden', esc_html__( 'Sorry, you cannot view this resource.', 'elasticpress' ), array( 'status' => 401 ) );
-		}
-
-		return true;
-	}
-
-	/**
-	 * Return an array of taxonomies, their name, plural label, and a sample of terms.
-	 *
-	 * @return array
-	 */
-	public function get_rest_facetable_taxonomies() {
-		$taxonomies_raw = Features::factory()->get_registered_feature( 'facets' )->get_facetable_taxonomies();
-
-		$taxonomies = [];
-		foreach ( $taxonomies_raw as $slug => $taxonomy ) {
-			$terms_sample = get_terms(
-				[
-					'taxonomy' => $slug,
-					'number'   => 20,
-				]
-			);
-			if ( is_array( $terms_sample ) ) {
-				// This way we make sure it will be an array in the outputted JSON.
-				$terms_sample = array_values( $terms_sample );
-			} else {
-				$terms_sample = [];
-			}
-
-			$taxonomies[ $slug ] = [
-				'label'  => $taxonomy->label,
-				'plural' => $taxonomy->labels->name,
-				'terms'  => $terms_sample,
-			];
-		}
-
-		return $taxonomies;
-	}
-
-	/**
-	 * Register the block.
-	 */
-	public function register_block() {
-		register_block_type_from_metadata(
-			EP_PATH . 'assets/js/blocks/facets',
-			[
-				'render_callback' => [ $this, 'render_block' ],
-			]
-		);
-	}
+	abstract public function setup_endpoints();
 
 	/**
 	 * Render the block.
 	 *
 	 * @param array $attributes Block attributes.
+	 * @return string
 	 */
-	public function render_block( $attributes ) {
-		$attributes = $this->parse_attributes( $attributes );
-		ob_start();
-		?>
-		<div class="wp-block-elasticpress-facet">
-			<?php $this->renderer->render( [], $attributes ); ?>
-		</div>
-		<?php
-		return ob_get_clean();
-	}
+	abstract public function render_block( $attributes );
 
 	/**
 	 * Outputs the block preview
@@ -151,70 +49,75 @@ class Block {
 	 * @param \WP_REST_Request $request REST request
 	 * @return string
 	 */
-	public function render_block_preview( $request ) {
-		global $wp_query;
+	abstract public function render_block_preview( $request );
 
-		add_filter( 'ep_is_facetable', '__return_true' );
-
-		$search = Features::factory()->get_registered_feature( 'search' );
-
-		$wp_query = new \WP_Query(
-			[
-				'post_type' => $search->get_searchable_post_types(),
-				'per_page'  => 1,
-			]
-		);
-
-		$attributes = $this->parse_attributes(
-			[
-				'facet'   => $request->get_param( 'facet' ),
-				'orderby' => $request->get_param( 'orderby' ),
-				'order'   => $request->get_param( 'order' ),
-			]
-		);
-
-		ob_start();
-		$this->renderer->render( [], $attributes );
-		$block_content = ob_get_clean();
-
-		if ( empty( $block_content ) ) {
-			$taxonomy = get_taxonomy( $attributes['facet'] );
-			if ( ! $taxonomy ) {
-				return esc_html__( 'Invalid taxonomy selected.', 'elasticpress' );
-			}
-			return sprintf(
-				/* translators: Taxonomy name */
-				esc_html__( 'Term preview for %s not available', 'elasticpress' ),
-				esc_html( $taxonomy->labels->name )
-			);
+	/**
+	 * Check if the current user has permission to view the facets REST endpoint.
+	 *
+	 * @return true|\WP_Error
+	 */
+	public function check_facets_rest_permission() {
+		if ( ! current_user_can( 'edit_theme_options' ) ) {
+			return new \WP_Error( 'ep_rest_forbidden', esc_html__( 'Sorry, you cannot view this resource.', 'elasticpress' ), array( 'status' => 401 ) );
 		}
-
-		$block_content = preg_replace( '/href="(.*?)"/', 'href="#"', $block_content );
-		return '<div class="wp-block-elasticpress-facet">' . $block_content . '</div>';
+		return true;
 	}
 
 	/**
-	 * Utilitary method to set default attributes.
+	 * Add the hooks that detect facet block previews requested by the block editor.
 	 *
-	 * @param array $attributes Attributes passed
-	 * @return array
+	 * @since 5.3.7
+	 * @return void
 	 */
-	protected function parse_attributes( $attributes ) {
-		$attributes = wp_parse_args(
-			$attributes,
-			[
-				'facet'   => '',
-				'orderby' => 'count',
-				'order'   => 'desc',
+	public static function setup_editor_preview_detection() {
+		add_filter( 'rest_request_before_callbacks', [ __CLASS__, 'detect_editor_preview_request' ], 10, 3 );
+		add_filter( 'rest_request_after_callbacks', [ __CLASS__, 'reset_editor_preview_request' ] );
+	}
 
-			]
-		);
-		if ( empty( $attributes['facet'] ) ) {
-			$taxonomies = Features::factory()->get_registered_feature( 'facets' )->get_facetable_taxonomies();
-			if ( ! empty( $taxonomies ) ) {
-				$attributes['facet'] = key( $taxonomies );
-			}
-		}
-		return $attributes;
+	/**
+	 * Flag requests to the block renderer endpoint for ElasticPress blocks.
+	 *
+	 * The endpoint only accepts the `edit` context and checks if the user can edit posts.
+	 *
+	 * @since 5.3.7
+	 * @param mixed            $response Response to replace the requested version with.
+	 * @param array            $handler  Route handler used for the request.
+	 * @param \WP_REST_Request $request  Request used to generate the response.
+	 * @return mixed
+	 */
+	public static function detect_editor_preview_request( $response, $handler, $request ) {
+		self::$is_editor_preview_request = 0 === strpos( $request->get_route(), '/wp/v2/block-renderer/elasticpress/' )
+			&& 'edit' === $request->get_param( 'context' );
+
+		return $response;
+	}
+
+	/**
+	 * Remove the preview flag after the request callbacks run.
+	 *
+	 * @since 5.3.7
+	 * @param mixed $response Response.
+	 * @return mixed
+	 */
+	public static function reset_editor_preview_request( $response ) {
+		self::$is_editor_preview_request = false;
+
+		return $response;
+	}
+
+	/**
+	 * Whether the block should be rendered as a preview.
+	 *
+	 * The `isPreview` attribute can also come from saved content, so it is only honored
+	 * in the block editor preview.
+	 *
+	 * @since 5.3.7
+	 * @param array $attributes Block attributes.
+	 * @return bool
+	 */
+	public function is_preview( array $attributes ): bool {
+		return ! empty( $attributes['isPreview'] )
+			&& self::$is_editor_preview_request
+			&& current_user_can( 'edit_posts' );
 	}
 }

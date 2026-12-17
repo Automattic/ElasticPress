@@ -8,10 +8,10 @@
 
 namespace ElasticPress\Feature\RelatedPosts;
 
-use ElasticPress\Feature as Feature;
-use ElasticPress\Elasticsearch as Elasticsearch;
-use ElasticPress\Post\Post as Post;
-use \WP_Query as WP_Query;
+use \WP_Query;
+use ElasticPress\Elasticsearch;
+use ElasticPress\Feature;
+use ElasticPress\Utils;
 
 /**
  * Related posts feature class
@@ -46,7 +46,7 @@ class RelatedPosts extends Feature {
 	public function formatted_args( $formatted_args, $args ) {
 		if ( ! empty( $args['more_like'] ) ) {
 			// lets compare ES version to see if new MLT structure applies
-			$new_mlt = version_compare( Elasticsearch::factory()->get_elasticsearch_version(), 6.0, '>=' );
+			$new_mlt = version_compare( (string) Elasticsearch::factory()->get_elasticsearch_version(), 6.0, '>=' );
 
 			if ( $new_mlt && is_array( $args['more_like'] ) ) {
 				foreach ( $args['more_like'] as $id ) {
@@ -163,6 +163,7 @@ class RelatedPosts extends Feature {
 	 */
 	public function setup() {
 		add_action( 'widgets_init', [ $this, 'register_widget' ] );
+		add_filter( 'widget_types_to_hide_from_legacy_widget_block', [ $this, 'hide_legacy_widget' ] );
 		add_filter( 'ep_formatted_args', [ $this, 'formatted_args' ], 10, 2 );
 		add_action( 'init', [ $this, 'register_block' ] );
 		add_action( 'rest_api_init', [ $this, 'setup_endpoint' ] );
@@ -275,50 +276,24 @@ class RelatedPosts extends Feature {
 	 * @since  3.2
 	 */
 	public function register_block() {
-		// Must be WP 5.0+
-		if ( ! function_exists( 'register_block_type' ) ) {
-			return;
-		}
-
+		/**
+		 * Registering it here so translation works
+		 *
+		 * @see https://core.trac.wordpress.org/ticket/54797#comment:20
+		 */
 		wp_register_script(
-			'elasticpress-related-posts-block',
-			EP_URL . 'dist/js/related-posts-block-script.min.js',
-			[
-				'wp-blocks',
-				'wp-element',
-				'wp-editor',
-				'wp-api-fetch',
-			],
-			EP_VERSION,
+			'ep-related-posts-block-script',
+			EP_URL . 'dist/js/related-posts-block-script.js',
+			Utils\get_asset_info( 'related-posts-block-script.js', 'dependencies' ),
+			Utils\get_asset_info( 'related-posts-block-script.js', 'version' ),
 			true
 		);
 
-		// The wp-edit-blocks style dependency is not needed on the front end of the site.
-		$style_dependencies = is_admin() ? [ 'wp-edit-blocks' ] : [];
+		wp_set_script_translations( 'ep-related-posts-block-script', 'elasticpress' );
 
-		wp_register_style(
-			'elasticpress-related-posts-block',
-			EP_URL . 'dist/css/related-posts-block-styles.min.css',
-			$style_dependencies,
-			EP_VERSION
-		);
-
-		register_block_type(
-			'elasticpress/related-posts',
+		register_block_type_from_metadata(
+			EP_PATH . 'assets/js/blocks/related-posts',
 			[
-				'attributes'      => [
-					'number' => [
-						'type'    => 'number',
-						'default' => 5,
-					],
-					'align'  => [
-						'type' => 'string',
-						'enum' => [ 'left', 'center', 'right', 'wide', 'full' ],
-					],
-				],
-				'editor_script'   => 'elasticpress-related-posts-block',
-				'editor_style'    => 'elasticpress-related-posts-block',
-				'style'           => 'elasticpress-related-posts-block',
 				'render_callback' => [ $this, 'render_block' ],
 			]
 		);
@@ -344,13 +319,11 @@ class RelatedPosts extends Feature {
 			$class .= ' align' . $attributes['align'];
 		}
 
-		if ( ! empty( $attributes['className'] ) ) {
-			$class .= ' ' . $attributes['className'];
-		}
-
 		ob_start();
+
+		$wrapper_attributes = get_block_wrapper_attributes( [ 'class' => $class ] );
 		?>
-		<section class="<?php echo esc_attr( $class ); ?>">
+		<section <?php echo wp_kses_data( $wrapper_attributes ); ?>>
 			<ul>
 				<?php foreach ( $posts as $related_post ) : ?>
 					<li>
@@ -378,13 +351,29 @@ class RelatedPosts extends Feature {
 	}
 
 	/**
+	 * Hide the legacy widget.
+	 *
+	 * Hides the legacy widget in favor of the Block when the block editor
+	 * is in use and the legacy widget has not been used.
+	 *
+	 * @since 4.3
+	 * @param array $widgets An array of excluded widget-type IDs.
+	 * @return array array of excluded widget-type IDs to hide.
+	 */
+	public function hide_legacy_widget( $widgets ) {
+		$widgets[] = 'ep-related-posts';
+
+		return $widgets;
+	}
+
+	/**
 	 * Output feature box long
 	 *
 	 * @since 2.1
 	 */
 	public function output_feature_box_long() {
 		?>
-		<p><?php echo wp_kses_post( __( 'Output related content using our Widget or directly in your theme using our <a href="https://10up.github.io/ElasticPress/tutorial-features.html#related-posts">API functions.</a>', 'elasticpress' ) ); ?></p>
+		<p><?php echo wp_kses_post( __( 'Output related content using our Widget or directly in your theme using our <a href="https://elasticpress.zendesk.com/hc/en-us/articles/16671825423501-Features#related-posts">API functions.</a>', 'elasticpress' ) ); ?></p>
 		<?php
 	}
 }

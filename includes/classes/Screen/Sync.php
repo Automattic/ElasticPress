@@ -11,6 +11,8 @@ namespace ElasticPress\Screen;
 use ElasticPress\IndexHelper;
 use ElasticPress\Screen;
 use ElasticPress\Utils;
+use ElasticPress\Stats;
+use ElasticPress\Elasticsearch;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
@@ -136,18 +138,20 @@ class Sync {
 
 		wp_enqueue_script(
 			'ep_sync_scripts',
-			EP_URL . 'dist/js/sync-script.min.js',
+			EP_URL . 'dist/js/sync-script.js',
 			Utils\get_asset_info( 'sync-script', 'dependencies' ),
 			Utils\get_asset_info( 'sync-script', 'version' ),
 			true
 		);
+
+		wp_set_script_translations( 'ep_sync_scripts', 'elasticpress' );
 
 		wp_enqueue_style( 'wp-components' );
 		wp_enqueue_style( 'wp-edit-post' );
 
 		wp_enqueue_style(
 			'ep_sync_style',
-			EP_URL . 'dist/css/sync-styles.min.css',
+			EP_URL . 'dist/css/sync-styles.css',
 			Utils\get_asset_info( 'sync-styles', 'dependencies' ),
 			Utils\get_asset_info( 'sync-styles', 'version' )
 		);
@@ -172,9 +176,12 @@ class Sync {
 
 		$ep_last_index = IndexHelper::factory()->get_last_index();
 
-		if ( ! empty( $ep_last_index ) ) {
+		$indices_comparison = Elasticsearch::factory()->get_indices_comparison();
+		$sync_required      = count( $indices_comparison['missing_indices'] ) > 0;
+
+		if ( ! empty( $ep_last_index ) && ! $sync_required ) {
 			$data['ep_last_sync_date']   = ! empty( $ep_last_index['end_date_time'] ) ? $ep_last_index['end_date_time'] : false;
-			$data['ep_last_sync_failed'] = ! empty( $ep_last_index['failed'] ) ? true : false;
+			$data['ep_last_sync_failed'] = ! empty( $ep_last_index['failed'] ) || ! empty( $ep_last_index['errors'] ) ? true : false;
 		}
 
 		/**

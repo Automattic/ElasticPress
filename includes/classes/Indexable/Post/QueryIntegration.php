@@ -8,9 +8,9 @@
 
 namespace ElasticPress\Indexable\Post;
 
-use ElasticPress\Indexables as Indexables;
-use \WP_Query as WP_Query;
-use ElasticPress\Utils as Utils;
+use \WP_Query;
+use ElasticPress\Indexables;
+use ElasticPress\Utils;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	// @codeCoverageIgnoreStart
@@ -287,8 +287,26 @@ class QueryIntegration {
 		if ( count( $new_posts ) < 1 ) {
 
 			$scope = 'current';
+
+			$site__in     = '';
+			$site__not_in = '';
+
 			if ( ! empty( $query_vars['sites'] ) ) {
-				$scope = $query_vars['sites'];
+				_deprecated_argument( __FUNCTION__, '4.4.0', esc_html__( 'sites is deprecated. Use site__in instead.', 'elasticpress' ) );
+			}
+
+			if ( ! empty( $query_vars['site__in'] ) || ! empty( $query_vars['sites'] ) ) {
+				$site__in = ! empty( $query_vars['site__in'] ) ? (array) $query_vars['site__in'] : (array) $query_vars['sites'];
+
+				if ( in_array( 'all', $site__in, true ) ) {
+					$scope = 'all';
+				} elseif ( in_array( 'current', $site__in, true ) ) {
+					$site__in = (array) get_current_blog_id();
+				}
+			}
+
+			if ( ! empty( $query_vars['site__not_in'] ) ) {
+				$site__not_in = (array) $query_vars['site__not_in'];
 			}
 
 			$formatted_args = Indexables::factory()->get( 'post' )->format_args( $query_vars, $query );
@@ -309,10 +327,10 @@ class QueryIntegration {
 				// @codeCoverageIgnoreEnd
 			}
 
-			$is_cross_site_query = 'all' === $scope;
-			if ( is_numeric( $scope ) || is_array( $scope ) ) {
-				$is_cross_site_query = (bool) array_diff( array_map( 'intval', (array) $scope ), [ get_current_blog_id() ] );
-			}
+			// VIP: Cross-site when the indices queried below, from $site__in and $site__not_in, include another site's.
+			$is_cross_site_query = 'all' === $scope
+				|| ! empty( $site__not_in )
+				|| ( ! empty( $site__in ) && array_diff( array_map( 'intval', $site__in ), [ get_current_blog_id() ] ) );
 
 			/**
 			 * Disable the post cache when using a persistent object cache or querying
@@ -327,12 +345,26 @@ class QueryIntegration {
 
 			if ( 'all' === $scope ) {
 				$index = Indexables::factory()->get( 'post' )->get_network_alias();
-			} elseif ( is_numeric( $scope ) ) {
-				$index = Indexables::factory()->get( 'post' )->get_index_name( (int) $scope );
-			} elseif ( is_array( $scope ) ) {
+			} elseif ( ! empty( $site__in ) ) {
 				$index = [];
 
-				foreach ( $scope as $site_id ) {
+				foreach ( $site__in as $site_id ) {
+					$index[] = Indexables::factory()->get( 'post' )->get_index_name( $site_id );
+				}
+
+				$index = implode( ',', $index );
+			} elseif ( ! empty( $site__not_in ) ) {
+
+				$sites = \get_sites(
+					array(
+						'fields'       => 'ids',
+						'site__not_in' => $site__not_in,
+					)
+				);
+				foreach ( $sites as $site_id ) {
+					if ( ! Utils\is_site_indexable( $site_id ) ) {
+						continue;
+					}
 					$index[] = Indexables::factory()->get( 'post' )->get_index_name( $site_id );
 				}
 
@@ -353,6 +385,7 @@ class QueryIntegration {
 			$query->found_posts           = $found_documents;
 			$query->num_posts             = $query->found_posts;
 			$query->max_num_pages         = ceil( $found_documents / $query->get( 'posts_per_page' ) );
+			$query->suggested_terms       = $this->maybe_sanitize_suggestion( $ep_query );
 			$query->elasticsearch_success = true;
 
 			// Determine how we should format the results from ES based on the fields parameter.
@@ -542,5 +575,38 @@ class QueryIntegration {
 			$new_posts[]         = $post;
 		}
 		return $new_posts;
+	}
+
+	/**
+	 * Remove any suggestion that has a score lower than the minimum score.
+	 *
+	 * @since 4.6.0
+	 * @param array $ep_query The query array.
+	 * @return array
+	 */
+	protected function maybe_sanitize_suggestion( $ep_query ) {
+		if ( ! isset( $ep_query['suggest']['ep_suggestion'], $ep_query['suggest']['ep_suggestion'][0] ) ) {
+			return [];
+		}
+
+		$suggestion = $ep_query['suggest']['ep_suggestion'][0];
+
+		/**
+		 * Filter the score for a suggestion. If the score is lower than this, it will be removed.
+		 *
+		 * @since 4.6.0
+		 * @param float $min_score The minimum score allowed.
+		 * @return float
+		 */
+		$min_score = (float) apply_filters( 'ep_suggestion_minimum_score', 0.0001 );
+
+		$suggestion['options'] = array_filter(
+			$suggestion['options'],
+			function( $option ) use ( $min_score ) {
+				return number_format( $option['score'], 10 ) > $min_score;
+			}
+		);
+
+		return $suggestion;
 	}
 }

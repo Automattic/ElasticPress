@@ -763,4 +763,67 @@ class TestSearchOrdering extends BaseTestCase {
 		$this->assertContains( 'findme', wp_list_pluck( get_the_terms( $post_id_1, 'ep_custom_result' ), 'name' ) );
 		$this->assertContains( 'findme', wp_list_pluck( get_the_terms( $post_id_2, 'ep_custom_result' ), 'name' ) );
 	}
+
+	/**
+	 * Test API endpoints are accessible for users with `manage_elasticpress` capability.
+	 *
+	 * @since 4.4.0
+	 */
+	public function testUserWithManageElasticPressCapabilityCanAccessAPI() {
+		global $wp_rest_server;
+
+		$wp_rest_server = new \WP_REST_Server();
+		do_action( 'rest_api_init', $wp_rest_server );
+
+		$request = new \WP_REST_Request( 'GET', '/elasticpress/v1/pointer_search' );
+		$request->set_query_params(
+			array(
+				's' => 'hello-world',
+			)
+		);
+		$response = $wp_rest_server->dispatch( $request );
+		$this->assertEquals( 200, $response->get_status() );
+
+		$request = new \WP_REST_Request( 'GET', '/elasticpress/v1/pointer_preview' );
+		$request->set_query_params(
+			array(
+				's' => 'hello-world',
+			)
+		);
+		$response = $wp_rest_server->dispatch( $request );
+		$this->assertEquals( 200, $response->get_status() );
+	}
+
+	/**
+	 * Test API endpoints are not accessible for users without `manage_elasticpress` capability.
+	 *
+	 * @since 4.4.0
+	 */
+	public function testUserWithOutManageElasticPressCapabilityCanNotAccessAPI() {
+		global $wp_rest_server;
+
+		// Set current user without `manage_elasticpress` capability.
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
+
+		$wp_rest_server = new \WP_REST_Server();
+		do_action( 'rest_api_init', $wp_rest_server );
+
+		$request = new \WP_REST_Request( 'GET', '/elasticpress/v1/pointer_search' );
+		$request->set_query_params(
+			array(
+				's' => 'hello-world',
+			)
+		);
+		$response = $wp_rest_server->dispatch( $request );
+		$this->assertEquals( 403, $response->get_status() );
+
+		$request = new \WP_REST_Request( 'GET', '/elasticpress/v1/pointer_preview' );
+		$request->set_query_params(
+			array(
+				's' => 'hello-world',
+			)
+		);
+		$response = $wp_rest_server->dispatch( $request );
+		$this->assertEquals( 403, $response->get_status() );
+	}
 }

@@ -8,10 +8,10 @@
 
 namespace ElasticPress\Feature\Terms;
 
-use ElasticPress\Feature as Feature;
-use ElasticPress\Indexables as Indexables;
-use ElasticPress\Indexable as Indexable;
-use ElasticPress\FeatureRequirementsStatus as FeatureRequirementsStatus;
+use ElasticPress\Feature;
+use ElasticPress\FeatureRequirementsStatus;
+use ElasticPress\Indexable;
+use ElasticPress\Indexables;
 
 /**
  * Terms feature class
@@ -34,6 +34,8 @@ class Terms extends Feature {
 
 		$this->requires_install_reindex = true;
 
+		Indexables::factory()->register( new Indexable\Term\Term(), false );
+
 		parent::__construct();
 	}
 
@@ -43,7 +45,7 @@ class Terms extends Feature {
 	 * @since 3.1
 	 */
 	public function setup() {
-		Indexables::factory()->register( new Indexable\Term\Term() );
+		Indexables::factory()->activate( 'term' );
 
 		add_action( 'init', [ $this, 'search_setup' ] );
 	}

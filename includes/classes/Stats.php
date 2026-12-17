@@ -8,7 +8,7 @@
 
 namespace ElasticPress;
 
-use ElasticPress\Utils as Utils;
+use ElasticPress\Utils;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
@@ -57,13 +57,10 @@ class Stats {
 	 * @since 3.2
 	 */
 	protected $localized = [
-		'index_total'            => 0,
-		'index_time_in_millis'   => 0,
-		'query_total'            => 0,
-		'query_time_in_millis'   => 0,
-		'suggest_time_in_millis' => 0,
-		'suggest_total'          => 0,
-		'indices_data'           => [],
+		'index_total'   => 0,
+		'query_total'   => 0,
+		'suggest_total' => 0,
+		'indices_data'  => [],
 	];
 
 	/**

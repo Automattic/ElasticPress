@@ -3,11 +3,11 @@
  * Plugin Name:       ElasticPress
  * Plugin URI:        https://github.com/10up/ElasticPress
  * Description:       A fast and flexible search and query engine for WordPress.
- * Version:           4.2.2
+ * Version:           4.7.2
  * Requires at least: 5.6
  * Requires PHP:      7.0
  * Author:            10up
- * Author URI:        http://10up.com
+ * Author URI:        https://10up.com
  * License:           GPL v2 or later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain:       elasticpress
@@ -23,7 +23,7 @@
 
 namespace ElasticPress;
 
-use \WP_CLI as WP_CLI;
+use \WP_CLI;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
@@ -32,7 +32,38 @@ if ( ! defined( 'ABSPATH' ) ) {
 define( 'EP_URL', plugin_dir_url( __FILE__ ) );
 define( 'EP_PATH', plugin_dir_path( __FILE__ ) );
 define( 'EP_FILE', plugin_basename( __FILE__ ) );
-define( 'EP_VERSION', '4.2.2' );
+define( 'EP_VERSION', '4.7.2' );
+
+define( 'EP_PHP_VERSION_MIN', '7.0' );
+
+if ( ! version_compare( phpversion(), EP_PHP_VERSION_MIN, '>=' ) ) {
+	add_action(
+		'admin_notices',
+		function() {
+			?>
+			<div class="notice notice-error">
+				<p>
+					<?php
+					echo wp_kses_post(
+						sprintf(
+							/* translators: %s: Minimum required PHP version */
+							__( 'ElasticPress requires PHP version %s or later. Please upgrade PHP or disable the plugin.', 'elasticpress' ),
+							EP_PHP_VERSION_MIN
+						)
+					);
+					?>
+				</p>
+			</div>
+			<?php
+		}
+	);
+	return;
+}
+
+// Require Composer autoloader if it exists.
+if ( file_exists( __DIR__ . '/vendor-prefixed/autoload.php' ) ) {
+	require_once __DIR__ . '/vendor-prefixed/autoload.php';
+}
 
 /**
  * PSR-4-ish autoloading
@@ -89,13 +120,27 @@ if ( $network_activated ) {
 }
 
 /**
+ * Return the ElasticPress container
+ *
+ * @since 4.7.0
+ * @return Container
+ */
+function get_container() {
+	static $container = null;
+
+	if ( ! $container ) {
+		$container = new Container();
+	}
+
+	return $container;
+}
+
+/**
  * Sets up the indexables and features.
  *
  * @return void
  */
 function register_indexable_posts() {
-	global $wp_version;
-
 	/**
 	 * Handle indexables
 	 */
@@ -106,6 +151,10 @@ function register_indexable_posts() {
 	 */
 	Features::factory()->register_feature(
 		new Feature\Search\Search()
+	);
+
+	Features::factory()->register_feature(
+		new Feature\DidYouMean\DidYouMean()
 	);
 
 	Features::factory()->register_feature(
@@ -128,23 +177,43 @@ function register_indexable_posts() {
 		new Feature\ProtectedContent\ProtectedContent()
 	);
 
-	if ( version_compare( $wp_version, '5.3', '>=' ) || 0 === stripos( $wp_version, '5.3-' ) ) {
-		Features::factory()->register_feature(
-			new Feature\Comments\Comments()
-		);
-	}
+	Features::factory()->register_feature(
+		new Feature\Comments\Comments()
+	);
 
-	if ( version_compare( $wp_version, '5.1', '>=' ) || 0 === stripos( $wp_version, '5.1-' ) ) {
+	/**
+	 * Filter whether the Users feature should be registered or not.
+	 *
+	 * The Users feature is going to be migrated to ElasticPress Labs. If EP Labs is enabled
+	 * and in a more recent version, it will change this to false and load its own version
+	 * of the Users feature.
+	 *
+	 * @hook ep_user_register_feature
+	 * @since 4.5.0
+	 * @param {bool} $version Version
+	 * @return {bool} New version
+	 */
+	if ( apply_filters( 'ep_user_register_feature', true ) ) {
 		Features::factory()->register_feature(
 			new Feature\Users\Users()
 		);
 	}
 
-	if ( version_compare( $wp_version, '5.3', '>=' ) || 0 === stripos( $wp_version, '5.3-' ) ) {
-		Features::factory()->register_feature(
-			new Feature\Terms\Terms()
-		);
-	}
+	Features::factory()->register_feature(
+		new Feature\Terms\Terms()
+	);
+
+	/**
+	 * Register search algorithms
+	 */
+	SearchAlgorithms::factory()->register( new SearchAlgorithm\DefaultAlgorithm() );
+	SearchAlgorithms::factory()->register( new SearchAlgorithm\Version_350() );
+	SearchAlgorithms::factory()->register( new SearchAlgorithm\Version_400() );
+
+	// VIP: Removed the failed queries log (QueryLogger, `ep_query_logger`, upstream 4.4.0) with the Status Report.
+	// Search Dev Tools shows the queries instead.
+
+	get_container()->set( '\ElasticPress\BlockTemplateUtils', new \ElasticPress\BlockTemplateUtils(), true );
 }
 add_action( 'plugins_loaded', __NAMESPACE__ . '\register_indexable_posts' );
 
@@ -212,6 +281,17 @@ function setup_misc() {
 	}
 }
 add_action( 'plugins_loaded', __NAMESPACE__ . '\setup_misc' );
+
+/**
+ * Set up role(s) with EP capability
+ */
+function setup_roles() {
+	// add custom capabilities to admin role
+	$role = get_role( 'administrator' );
+
+	$role->add_cap( Utils\get_capability() );
+}
+register_activation_hook( __FILE__, __NAMESPACE__ . '\setup_roles' );
 
 /**
  * Fires after Elasticpress plugin is loaded

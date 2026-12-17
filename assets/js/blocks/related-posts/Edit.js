@@ -1,94 +1,103 @@
 /**
  * WordPress dependencies.
  */
-import { AlignmentToolbar, BlockControls, InspectorControls } from '@wordpress/block-editor';
-import { PanelBody, Placeholder, Spinner, QueryControls } from '@wordpress/components';
-import { Fragment, Component, RawHTML } from '@wordpress/element';
+import apiFetch from '@wordpress/api-fetch';
+import {
+	AlignmentToolbar,
+	BlockControls,
+	InspectorControls,
+	useBlockProps,
+} from '@wordpress/block-editor';
+import { Disabled, PanelBody, Placeholder, Spinner, QueryControls } from '@wordpress/components';
+import { Fragment, RawHTML, useEffect, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { addQueryArgs } from '@wordpress/url';
 
 /**
- * Edit component
+ * Internal dependencies.
  */
-class Edit extends Component {
-	/**
-	 * Setup class
-	 *
-	 * @param {object} props Component properties
-	 */
-	constructor(props) {
-		super(props);
+import icon from './icon';
 
-		this.state = {
-			posts: false,
-		};
-	}
+/**
+ * Related Posts block edit component.
+ *
+ * @param {object} props Component props.
+ * @param {object} props.attributes Block attributes.
+ * @param {object} props.context Block context,
+ * @param {Function} props.setAttributes Attribute setter.
+ * @returns {Function} Component element.
+ */
+const RelatedPostsEdit = ({ attributes, context, setAttributes }) => {
+	const { alignment, number } = attributes;
+	const [posts, setPosts] = useState(false);
+
+	const blockProps = useBlockProps();
 
 	/**
-	 * Load preview data
+	 * Related posts, limited by the selected number.
 	 */
-	componentDidMount() {
+	const displayPosts = posts.length > number ? posts.slice(0, number) : posts;
+
+	/**
+	 * Initialize block.
+	 */
+	const handleInit = () => {
 		const urlArgs = {
 			number: 100,
 		};
 
-		// Use 0 if in the Widgets Screen
-		const { context: { postId = 0 } = {} } = this.props;
+		const { postId = 0 } = context;
 
-		wp.apiFetch({
+		apiFetch({
 			path: addQueryArgs(`/wp/v2/posts/${postId}/related`, urlArgs),
 		})
 			.then((posts) => {
-				this.setState({ posts });
+				setPosts(posts);
 			})
 			.catch(() => {
-				this.setState({ posts: false });
+				setPosts(false);
 			});
-	}
+	};
 
-	render() {
-		const {
-			attributes: { alignment, number },
-			setAttributes,
-			className,
-		} = this.props;
-		const { posts } = this.state;
+	/**
+	 * Effects.
+	 */
+	useEffect(handleInit, [context]);
 
-		const displayPosts = posts.length > number ? posts.slice(0, number) : posts;
-
-		return (
-			<Fragment>
-				<BlockControls>
-					<AlignmentToolbar
-						value={alignment}
-						onChange={(newValue) => setAttributes({ alignment: newValue })}
+	return (
+		<Fragment>
+			<BlockControls>
+				<AlignmentToolbar
+					value={alignment}
+					onChange={(newValue) => setAttributes({ alignment: newValue })}
+				/>
+			</BlockControls>
+			<InspectorControls>
+				<PanelBody title={__('Settings', 'elasticpress')}>
+					<QueryControls
+						numberOfItems={number}
+						onNumberOfItemsChange={(value) => setAttributes({ number: value })}
 					/>
-				</BlockControls>
-				<InspectorControls>
-					<PanelBody title={__('Related Post Settings', 'elasticpress')}>
-						<QueryControls
-							numberOfItems={number}
-							onNumberOfItemsChange={(value) => setAttributes({ number: value })}
-						/>
-					</PanelBody>
-				</InspectorControls>
+				</PanelBody>
+			</InspectorControls>
 
-				<div className={className}>
-					{displayPosts === false || displayPosts.length === 0 ? (
-						<Placeholder icon="admin-post" label={__('Related Posts', 'elasticpress')}>
-							{posts === false ? (
-								<Spinner />
-							) : (
-								__('No related posts yet.', 'elasticpress')
-							)}
-						</Placeholder>
-					) : (
+			<div {...blockProps}>
+				{displayPosts === false || displayPosts.length === 0 ? (
+					<Placeholder icon={icon} label={__('Related Posts', 'elasticpress')}>
+						{posts === false ? (
+							<Spinner />
+						) : (
+							__('No related posts yet.', 'elasticpress')
+						)}
+					</Placeholder>
+				) : (
+					<Disabled>
 						<ul style={{ textAlign: alignment }}>
 							{displayPosts.map((post) => {
 								const titleTrimmed = post.title.rendered.trim();
 								return (
 									<li key={post.id}>
-										<a href={post.link}>
+										<a href={post.link} onClick={(e) => e.preventDefault()}>
 											{titleTrimmed ? (
 												<RawHTML>{titleTrimmed}</RawHTML>
 											) : (
@@ -99,11 +108,11 @@ class Edit extends Component {
 								);
 							})}
 						</ul>
-					)}
-				</div>
-			</Fragment>
-		);
-	}
-}
+					</Disabled>
+				)}
+			</div>
+		</Fragment>
+	);
+};
 
-export default Edit;
+export default RelatedPostsEdit;
